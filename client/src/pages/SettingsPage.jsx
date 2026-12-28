@@ -394,10 +394,10 @@ export default function SettingsPage() {
           <input
             type="password"
             required
-            minLength={6}
+            minLength={8}
             value={empPassword}
             onChange={(e) => setEmpPassword(e.target.value)}
-            placeholder="Password (min 6)"
+            placeholder="Password (min 8)"
             className="input-field"
           />
           <button type="submit" disabled={empSaving} className="btn-primary sm:col-span-3 sm:w-fit">

@@ -25,13 +25,11 @@ function writeCachedAdmin(admin) {
 export function AuthProvider({ children }) {
   const cached = readCachedAdmin();
   const [admin, setAdmin] = useState(cached);
-  // Skip blocking spinner when a cached session already exists
   const [loading, setLoading] = useState(!cached);
   const [needsSetup, setNeedsSetup] = useState(false);
 
   const checkSession = useCallback(async () => {
     try {
-      // Single fast call: /auth/me first (eliminates sequential /auth/status waterfall)
       const meRes = await api.get('/auth/me');
       const nextAdmin = meRes.data?.admin || null;
       setAdmin(nextAdmin);
@@ -40,7 +38,6 @@ export function AuthProvider({ children }) {
     } catch {
       setAdmin(null);
       writeCachedAdmin(null);
-      // Only check /auth/status when unauthenticated
       try {
         const statusRes = await api.get('/auth/status');
         setNeedsSetup(Boolean(statusRes.data?.needsSetup));
@@ -58,9 +55,6 @@ export function AuthProvider({ children }) {
 
   const login = async (email, password) => {
     const res = await api.post('/auth/login', { email, password });
-    if (res.data?.token) {
-      localStorage.setItem('tiffin_token', res.data.token);
-    }
     setAdmin(res.data.admin);
     writeCachedAdmin(res.data.admin);
     setNeedsSetup(false);
@@ -69,9 +63,6 @@ export function AuthProvider({ children }) {
 
   const setupAdmin = async (username, email, password) => {
     const res = await api.post('/auth/setup', { username, email, password });
-    if (res.data?.token) {
-      localStorage.setItem('tiffin_token', res.data.token);
-    }
     setAdmin(res.data.admin);
     writeCachedAdmin(res.data.admin);
     setNeedsSetup(false);
@@ -82,7 +73,6 @@ export function AuthProvider({ children }) {
     try {
       await api.post('/auth/logout');
     } finally {
-      localStorage.removeItem('tiffin_token');
       writeCachedAdmin(null);
       sessionStorage.removeItem('tiffin_overview_cache');
       setAdmin(null);

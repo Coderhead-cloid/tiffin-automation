@@ -6,6 +6,28 @@ const { protect, requireAdmin } = require('../middleware/auth');
 const router = express.Router();
 router.use(protect, requireAdmin);
 
+const ALLOWED_CUSTOMER_FIELDS = [
+  'name',
+  'whatsappNumber',
+  'address',
+  'planType',
+  'mealPreference',
+  'dietaryNotes',
+  'pricePerTiffin',
+  'startDate',
+  'isActive',
+];
+
+function pickCustomerFields(body = {}) {
+  const picked = {};
+  for (const field of ALLOWED_CUSTOMER_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(body, field) && body[field] !== undefined) {
+      picked[field] = body[field];
+    }
+  }
+  return picked;
+}
+
 // GET /api/customers?search=&planType=&mealPreference=&isActive=
 router.get('/', async (req, res, next) => {
   try {
@@ -36,7 +58,7 @@ router.get('/', async (req, res, next) => {
 // POST /api/customers
 router.post('/', async (req, res, next) => {
   try {
-    const customer = await Customer.create(req.body);
+    const customer = await Customer.create(pickCustomerFields(req.body));
     return res.status(201).json({ customer });
   } catch (error) {
     return next(error);
@@ -79,10 +101,12 @@ router.get('/:id', async (req, res, next) => {
 // PUT /api/customers/:id
 router.put('/:id', async (req, res, next) => {
   try {
-    const customer = await Customer.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
-      runValidators: true,
-    });
+    const updates = pickCustomerFields(req.body);
+    const customer = await Customer.findByIdAndUpdate(
+      req.params.id,
+      { $set: updates },
+      { new: true, runValidators: true }
+    );
     if (!customer) {
       return res.status(404).json({ message: 'Customer not found.' });
     }

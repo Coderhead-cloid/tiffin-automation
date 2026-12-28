@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const MenuItem = require('../models/MenuItem');
 const PosOrder = require('../models/PosOrder');
 const RestaurantSettings = require('../models/RestaurantSettings');
@@ -212,24 +213,59 @@ router.post('/orders', async (req, res, next) => {
       return res.status(400).json({ message: 'Please add at least one item to finalize the bill.' });
     }
 
+    const requestedItems = [];
+    for (const raw of items) {
+      const id = raw?.menuItemId;
+      const quantity = Number(raw?.quantity);
+      const portion = ['Half', 'Full', 'Regular'].includes(raw?.portion) ? raw.portion : 'Regular';
+
+      if (!id || !mongoose.isValidObjectId(id)) {
+        return res.status(400).json({ message: 'Each order line must include a valid menuItemId.' });
+      }
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
+        return res.status(400).json({ message: 'Item quantity must be a whole number between 1 and 100.' });
+      }
+      requestedItems.push({ menuItemId: String(id), portion, quantity });
+    }
+
+    const uniqueIds = [...new Set(requestedItems.map((i) => i.menuItemId))];
+    const dbItems = await MenuItem.find({
+      _id: { $in: uniqueIds },
+      isAvailable: true,
+    }).lean();
+    const dbMap = new Map(dbItems.map((d) => [String(d._id), d]));
+
     const normalizedItems = [];
     let subtotal = 0;
 
-    for (const raw of items) {
-      const quantity = Number(raw.quantity);
-      const unitPrice = Number(raw.unitPrice);
-      if (!raw.name || !Number.isFinite(quantity) || quantity < 1 || !Number.isFinite(unitPrice) || unitPrice < 0) {
-        continue;
+    for (const reqItem of requestedItems) {
+      const dbItem = dbMap.get(reqItem.menuItemId);
+      if (!dbItem) {
+        return res.status(400).json({ message: 'One or more selected menu items are unavailable.' });
       }
-      const portion = ['Half', 'Full', 'Regular'].includes(raw.portion) ? raw.portion : 'Regular';
-      const lineTotal = unitPrice * quantity;
+
+      let resolvedPortion = reqItem.portion;
+      let unitPrice;
+      if (dbItem.hasHalfFull && reqItem.portion === 'Half') {
+        resolvedPortion = 'Half';
+        unitPrice = Number(dbItem.priceHalf);
+      } else {
+        resolvedPortion = dbItem.hasHalfFull ? 'Full' : 'Regular';
+        unitPrice = Number(dbItem.priceFull);
+      }
+
+      if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+        return res.status(400).json({ message: `Invalid configured price for "${dbItem.name}".` });
+      }
+
+      const lineTotal = unitPrice * reqItem.quantity;
       subtotal += lineTotal;
       normalizedItems.push({
-        menuItemId: raw.menuItemId || null,
-        name: String(raw.name).trim(),
-        portion,
+        menuItemId: dbItem._id,
+        name: dbItem.name,
+        portion: resolvedPortion,
         unitPrice,
-        quantity,
+        quantity: reqItem.quantity,
         lineTotal,
       });
     }

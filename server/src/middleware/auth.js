@@ -3,12 +3,16 @@ const Admin = require('../models/Admin');
 
 const TOKEN_COOKIE_NAME = 'tiffin_admin_token';
 
-function generateToken(adminId) {
+function generateToken(admin) {
   const secret = process.env.JWT_SECRET;
   if (!secret) {
     throw new Error('JWT_SECRET is not configured');
   }
-  return jwt.sign({ id: adminId }, secret, {
+  const id = typeof admin === 'object' && admin?._id ? admin._id : admin;
+  const tv = typeof admin === 'object' ? Number(admin?.tokenVersion) || 0 : 0;
+
+  return jwt.sign({ id, tv }, secret, {
+    algorithm: 'HS256',
     expiresIn: process.env.JWT_EXPIRES_IN || '7d',
   });
 }
@@ -28,10 +32,6 @@ function extractToken(req) {
   if (req.cookies && req.cookies[TOKEN_COOKIE_NAME]) {
     return req.cookies[TOKEN_COOKIE_NAME];
   }
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    return authHeader.slice(7).trim();
-  }
   return null;
 }
 
@@ -42,10 +42,16 @@ async function protect(req, res, next) {
       return res.status(401).json({ message: 'Not authorized. Please log in.' });
     }
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+      algorithms: ['HS256'],
+    });
     const admin = await Admin.findById(decoded.id);
     if (!admin) {
       return res.status(401).json({ message: 'Session is no longer valid. Please log in again.' });
+    }
+
+    if ((Number(decoded.tv) || 0) !== (Number(admin.tokenVersion) || 0)) {
+      return res.status(401).json({ message: 'Session expired due to security update. Please log in again.' });
     }
 
     req.admin = admin;

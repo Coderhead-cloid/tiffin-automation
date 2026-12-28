@@ -2,6 +2,8 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
+const helmet = require('helmet');
+const { rateLimit } = require('express-rate-limit');
 const connectDB = require('./src/config/db');
 const authRoutes = require('./src/routes/authRoutes');
 const dashboardRoutes = require('./src/routes/dashboardRoutes');
@@ -16,13 +18,25 @@ const posRoutes = require('./src/routes/posRoutes');
 const { notFound, errorHandler } = require('./src/middleware/errorHandler');
 
 const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
 
-const allowedOrigin = process.env.CLIENT_URL || 'http://localhost:5173';
+app.use(helmet());
+
+// Explicit CORS origin allowlist (never allow arbitrary origins)
+const allowedOrigins = [
+  process.env.CLIENT_URL,
+  process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : null,
+  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,
+  process.env.NODE_ENV !== 'production' ? 'http://localhost:5173' : null,
+].filter(Boolean);
+
 app.use(
   cors({
     origin(origin, callback) {
-      // Allow same-origin / server-to-server requests (no Origin header) and configured origin
-      if (!origin || origin === allowedOrigin || process.env.VERCEL) {
+      if (!origin || allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
       return callback(null, false);
@@ -30,8 +44,40 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json({ limit: '1mb' }));
+
+// Capture raw body for webhook HMAC-SHA256 signature verification
+app.use(
+  express.json({
+    limit: '1mb',
+    verify: (req, _res, buf) => {
+      req.rawBody = buf;
+    },
+  })
+);
 app.use(cookieParser());
+
+// General API rate limit
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { message: 'Too many requests. Please try again later.' },
+});
+
+// Strict auth rate limit for login/setup/password endpoints
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { message: 'Too many authentication attempts. Please try again in 15 minutes.' },
+});
+
+app.use('/api', apiLimiter);
+app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/setup', authLimiter);
+app.use('/api/auth/password', authLimiter);
 
 // Health check (does not require DB)
 app.get('/api/health', (_req, res) => {
@@ -64,7 +110,6 @@ app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
 
-// Start local HTTP server and in-process cron only outside Vercel serverless runtime
 if (require.main === module && !process.env.VERCEL) {
   const { startMonthlyBillingCron } = require('./jobs/monthlyBillingJob');
   connectDB()

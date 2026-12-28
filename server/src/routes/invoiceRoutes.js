@@ -5,9 +5,40 @@ const RestaurantSettings = require('../models/RestaurantSettings');
 const { generateUpiQrDataUrl, buildUpiIntentString } = require('../utils/upiQr');
 const { sendMonthlyBill, sendPaymentReceipt } = require('../../services/whatsappService');
 const { computeMonthlyBilling } = require('./billingRoutes');
+const { signReceiptUrl, verifyReceiptSignature } = require('../utils/signedPdfToken');
 const { protect, requireAdmin } = require('../middleware/auth');
 
 const router = express.Router();
+
+// GET /api/invoices/:id/receipt?exp=&sig= — signed expiring download link for WhatsApp receipts
+router.get('/:id/receipt', async (req, res, next) => {
+  try {
+    const { exp, sig } = req.query;
+    if (!verifyReceiptSignature(req.params.id, exp, sig)) {
+      return res.status(401).json({ message: 'Invalid or expired receipt link.' });
+    }
+
+    const invoice = await Invoice.findById(req.params.id);
+    if (!invoice) {
+      return res.status(404).json({ message: 'Invoice not found.' });
+    }
+
+    const customer = await Customer.findById(invoice.customerId);
+    if (!customer) {
+      return res.status(404).json({ message: 'Customer not found for this invoice.' });
+    }
+
+    const { generateInvoicePdfBuffer } = require('../utils/invoicePdf');
+    const { buffer, fileName } = await generateInvoicePdfBuffer(invoice, customer);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Length', buffer.length);
+    return res.send(buffer);
+  } catch (error) {
+    return next(error);
+  }
+});
+
 router.use(protect, requireAdmin);
 
 // GET /api/invoices?month=&year=&paymentStatus=
@@ -66,7 +97,8 @@ router.patch('/:id/status', async (req, res, next) => {
           : '') ||
         'http://localhost:5000'
       ).replace(/\/$/, '');
-      const pdfUrl = `${baseUrl}/api/invoices/${invoice._id}/pdf`;
+      const signedPath = signReceiptUrl(invoice._id);
+      const pdfUrl = signedPath ? `${baseUrl}${signedPath}` : '';
 
       try {
         receiptResult = await sendPaymentReceipt(customer, invoice, pdfUrl, {

@@ -8,39 +8,54 @@ const DailyMenu = require('./models/DailyMenu');
 async function seed() {
   await connectDB();
 
-  const defaultEmail = process.env.SEED_ADMIN_EMAIL || 'admin@tiffindesk.local';
-  const defaultUsername = process.env.SEED_ADMIN_USERNAME || 'admin';
-  const defaultPassword = process.env.SEED_ADMIN_PASSWORD || 'Admin@12345';
+  const adminEmail = (process.env.SEED_ADMIN_EMAIL || '').trim().toLowerCase();
+  const adminUsername = (process.env.SEED_ADMIN_USERNAME || 'admin').trim();
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD || '';
 
-  let admin = await Admin.findOne({ email: defaultEmail });
-  if (!admin) {
-    const passwordHash = await Admin.hashPassword(defaultPassword);
-    admin = await Admin.create({
-      username: defaultUsername,
-      email: defaultEmail,
-      passwordHash,
-    });
-    console.log(`Seeded admin: ${defaultEmail} / ${defaultPassword}`);
+  if (adminEmail && adminPassword) {
+    if (adminPassword.length < 8) {
+      throw new Error('SEED_ADMIN_PASSWORD must be at least 8 characters.');
+    }
+    const existingAdmin = await Admin.findOne({ email: adminEmail });
+    if (!existingAdmin) {
+      const passwordHash = await Admin.hashPassword(adminPassword);
+      await Admin.create({
+        username: adminUsername,
+        email: adminEmail,
+        passwordHash,
+        role: 'admin',
+      });
+      console.log(`Seeded admin account: ${adminEmail}`);
+    } else {
+      console.log(`Admin already exists: ${adminEmail}`);
+    }
   } else {
-    console.log(`Admin already exists: ${defaultEmail}`);
+    console.log('Skipping admin seed (set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD in .env).');
   }
 
-  const empEmail = process.env.SEED_EMPLOYEE_EMAIL || 'staff@tiffindesk.local';
-  const empUsername = process.env.SEED_EMPLOYEE_USERNAME || 'staff';
-  const empPassword = process.env.SEED_EMPLOYEE_PASSWORD || 'Staff@12345';
+  const empEmail = (process.env.SEED_EMPLOYEE_EMAIL || '').trim().toLowerCase();
+  const empUsername = (process.env.SEED_EMPLOYEE_USERNAME || 'staff').trim();
+  const empPassword = process.env.SEED_EMPLOYEE_PASSWORD || '';
 
-  const existingEmp = await Admin.findOne({ email: empEmail });
-  if (!existingEmp) {
-    const empHash = await Admin.hashPassword(empPassword);
-    await Admin.create({
-      username: empUsername,
-      email: empEmail,
-      passwordHash: empHash,
-      role: 'employee',
-    });
-    console.log(`Seeded employee: ${empEmail} / ${empPassword}`);
+  if (empEmail && empPassword) {
+    if (empPassword.length < 8) {
+      throw new Error('SEED_EMPLOYEE_PASSWORD must be at least 8 characters.');
+    }
+    const existingEmp = await Admin.findOne({ email: empEmail });
+    if (!existingEmp) {
+      const empHash = await Admin.hashPassword(empPassword);
+      await Admin.create({
+        username: empUsername,
+        email: empEmail,
+        passwordHash: empHash,
+        role: 'employee',
+      });
+      console.log(`Seeded employee account: ${empEmail}`);
+    } else {
+      console.log(`Employee already exists: ${empEmail}`);
+    }
   } else {
-    console.log(`Employee already exists: ${empEmail}`);
+    console.log('Skipping employee seed (set SEED_EMPLOYEE_EMAIL and SEED_EMPLOYEE_PASSWORD in .env).');
   }
 
   const customerCount = await Customer.countDocuments();
@@ -102,6 +117,6 @@ async function seed() {
 }
 
 seed().catch((err) => {
-  console.error('Seed failed:', err);
+  console.error('Seed failed:', err.message);
   process.exit(1);
 });

@@ -705,7 +705,7 @@ export default function CustomersPage() {
                   <a
                     href={whatsappHref(viewData.customer.whatsappNumber)}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700"
                   >
                     <MessageCircle className="h-3.5 w-3.5" />

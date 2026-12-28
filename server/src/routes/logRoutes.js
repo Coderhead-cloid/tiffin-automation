@@ -147,14 +147,26 @@ router.patch('/:id', async (req, res, next) => {
   try {
     const { status, extraItems, notes } = req.body;
     const update = {};
-    if (status) update.status = status;
-    if (Array.isArray(extraItems)) update.extraItems = extraItems;
-    if (typeof notes === 'string') update.notes = notes;
+    if (typeof status === 'string' && ['Delivered', 'Skipped', 'Pending'].includes(status)) {
+      update.status = status;
+    }
+    if (Array.isArray(extraItems)) {
+      update.extraItems = extraItems
+        .map((item) => ({
+          itemName: String(item?.itemName || '').trim(),
+          price: Number(item?.price),
+        }))
+        .filter((item) => item.itemName && Number.isFinite(item.price) && item.price >= 0);
+    }
+    if (typeof notes === 'string') {
+      update.notes = notes.trim().slice(0, 300);
+    }
 
-    const log = await DailyLog.findByIdAndUpdate(req.params.id, update, {
-      new: true,
-      runValidators: true,
-    }).populate('customerId', CUSTOMER_POPULATE);
+    const log = await DailyLog.findByIdAndUpdate(
+      req.params.id,
+      { $set: update },
+      { new: true, runValidators: true }
+    ).populate('customerId', CUSTOMER_POPULATE);
 
     if (!log) {
       return res.status(404).json({ message: 'Daily log not found.' });
