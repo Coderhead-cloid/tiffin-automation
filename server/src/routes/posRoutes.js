@@ -108,8 +108,8 @@ router.get('/menu', async (_req, res, next) => {
   }
 });
 
-// POST /api/pos/menu — add a new restaurant menu item (available to both employee & admin)
-router.post('/menu', async (req, res, next) => {
+// POST /api/pos/menu — Admin only: add a new restaurant menu item
+router.post('/menu', requireAdmin, async (req, res, next) => {
   try {
     const name = String(req.body.name || '').trim();
     const category = String(req.body.category || 'Veg Main').trim();
