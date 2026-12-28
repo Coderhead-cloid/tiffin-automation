@@ -8,7 +8,9 @@ const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
-const BILL_CARDS_DIR = path.join(__dirname, '..', 'uploads', 'bill-cards');
+const BILL_CARDS_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'bill-cards')
+  : path.join(__dirname, '..', 'uploads', 'bill-cards');
 
 function ensureBillCardsDir() {
   if (!fs.existsSync(BILL_CARDS_DIR)) {

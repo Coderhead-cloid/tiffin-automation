@@ -72,7 +72,13 @@ router.post('/webhook', async (req, res, next) => {
       invoice.invoicePdfPath = pdf.relativePath;
 
       const settings = await RestaurantSettings.getSingleton();
-      const baseUrl = (process.env.PUBLIC_SERVER_URL || 'http://localhost:5000').replace(/\/$/, '');
+      const baseUrl = (
+        process.env.PUBLIC_SERVER_URL ||
+        (process.env.VERCEL_PROJECT_PRODUCTION_URL
+          ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+          : '') ||
+        'http://localhost:5000'
+      ).replace(/\/$/, '');
       const pdfUrl = `${baseUrl}/api/invoices/${invoice._id}/pdf`;
       try {
         whatsapp = await sendPaymentReceipt(customer, invoice, pdfUrl, {

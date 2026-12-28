@@ -95,7 +95,16 @@ function resolveLocalPath(pathOrUrl) {
     return fs.existsSync(pathOrUrl) ? pathOrUrl : null;
   }
   const resolved = path.join(__dirname, '..', pathOrUrl);
-  return fs.existsSync(resolved) ? resolved : null;
+  if (fs.existsSync(resolved)) {
+    return resolved;
+  }
+  if (process.env.VERCEL) {
+    const tmpCandidate = path.join('/tmp', 'bill-cards', path.basename(pathOrUrl));
+    if (fs.existsSync(tmpCandidate)) {
+      return tmpCandidate;
+    }
+  }
+  return null;
 }
 
 /**

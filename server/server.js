@@ -17,17 +17,35 @@ const { notFound, errorHandler } = require('./src/middleware/errorHandler');
 
 const app = express();
 
+const allowedOrigin = process.env.CLIENT_URL || 'http://localhost:5173';
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || 'http://localhost:5173',
+    origin(origin, callback) {
+      // Allow same-origin / server-to-server requests (no Origin header) and configured origin
+      if (!origin || origin === allowedOrigin || process.env.VERCEL) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
     credentials: true,
   })
 );
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 
+// Health check (does not require DB)
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'Tiffin Automation API', timestamp: new Date().toISOString() });
+});
+
+// Ensure MongoDB connection is ready (important for Vercel serverless cold starts)
+app.use('/api', async (_req, _res, next) => {
+  try {
+    await connectDB();
+    return next();
+  } catch (err) {
+    return next(err);
+  }
 });
 
 app.use('/api/auth', authRoutes);
@@ -45,14 +63,19 @@ app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
 
-connectDB()
-  .then(() => {
-    startMonthlyBillingCron();
-    app.listen(PORT, () => {
-      console.log(`Server running on http://localhost:${PORT}`);
+// Start local HTTP server and in-process cron only outside Vercel serverless runtime
+if (require.main === module && !process.env.VERCEL) {
+  connectDB()
+    .then(() => {
+      startMonthlyBillingCron();
+      app.listen(PORT, () => {
+        console.log(`Server running on http://localhost:${PORT}`);
+      });
+    })
+    .catch((err) => {
+      console.error('Failed to connect to MongoDB:', err.message);
+      process.exit(1);
     });
-  })
-  .catch((err) => {
-    console.error('Failed to connect to MongoDB:', err.message);
-    process.exit(1);
-  });
+}
+
+module.exports = app;

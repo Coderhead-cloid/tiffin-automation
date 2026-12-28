@@ -5,8 +5,8 @@ const Invoice = require('../models/Invoice');
 const Customer = require('../models/Customer');
 const RestaurantSettings = require('../models/RestaurantSettings');
 const { generateUpiQrDataUrl, buildUpiIntentString } = require('../utils/upiQr');
-const { generateInvoicePdf } = require('../utils/invoicePdf');
-const { generateBillCardImage } = require('../../services/billCardGenerator');
+const { generateInvoicePdf, INVOICES_DIR } = require('../utils/invoicePdf');
+const { generateBillCardImage, BILL_CARDS_DIR } = require('../../services/billCardGenerator');
 const { sendMonthlyBill, sendPaymentReceipt } = require('../../services/whatsappService');
 const { computeMonthlyBilling } = require('./billingRoutes');
 const { protect } = require('../middleware/auth');
@@ -64,7 +64,13 @@ router.patch('/:id/status', async (req, res, next) => {
         const pdf = await generateInvoicePdf(invoice, customer);
         invoice.invoicePdfPath = pdf.relativePath;
 
-        const baseUrl = (process.env.PUBLIC_SERVER_URL || 'http://localhost:5000').replace(/\/$/, '');
+        const baseUrl = (
+          process.env.PUBLIC_SERVER_URL ||
+          (process.env.VERCEL_PROJECT_PRODUCTION_URL
+            ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+            : '') ||
+          'http://localhost:5000'
+        ).replace(/\/$/, '');
         const pdfUrl = `${baseUrl}/api/invoices/${invoice._id}/pdf`;
 
         try {
@@ -139,7 +145,7 @@ router.get('/:id/card-image', async (req, res, next) => {
     }
 
     let fullPath = invoice.billCardImageUrl
-      ? path.join(__dirname, '..', '..', invoice.billCardImageUrl)
+      ? path.join(BILL_CARDS_DIR, path.basename(invoice.billCardImageUrl))
       : '';
 
     if (!fullPath || !fs.existsSync(fullPath) || req.query.refresh === 'true') {
@@ -307,7 +313,7 @@ router.get('/:id/pdf', async (req, res, next) => {
     }
 
     let fullPath = invoice.invoicePdfPath
-      ? path.join(__dirname, '..', '..', invoice.invoicePdfPath)
+      ? path.join(INVOICES_DIR, path.basename(invoice.invoicePdfPath))
       : '';
 
     if (!fullPath || !fs.existsSync(fullPath) || req.query.refresh === 'true') {

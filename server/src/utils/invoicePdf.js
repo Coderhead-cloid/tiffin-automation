@@ -9,7 +9,9 @@ const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
-const INVOICES_DIR = path.join(__dirname, '..', '..', 'invoices');
+const INVOICES_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'invoices')
+  : path.join(__dirname, '..', '..', 'invoices');
 
 function ensureInvoicesDir() {
   if (!fs.existsSync(INVOICES_DIR)) {
