@@ -1,20 +1,12 @@
-const fs = require('fs');
-const path = require('path');
 const express = require('express');
 const Invoice = require('../models/Invoice');
 const Customer = require('../models/Customer');
 const RestaurantSettings = require('../models/RestaurantSettings');
 const { generateUpiQrDataUrl, buildUpiIntentString } = require('../utils/upiQr');
+const { generateInvoicePdf, generateInvoicePdfBuffer } = require('../utils/invoicePdf');
 const { sendMonthlyBill, sendPaymentReceipt } = require('../../services/whatsappService');
 const { computeMonthlyBilling } = require('./billingRoutes');
 const { protect } = require('../middleware/auth');
-
-const INVOICES_DIR = process.env.VERCEL
-  ? path.join('/tmp', 'invoices')
-  : path.join(__dirname, '..', '..', 'invoices');
-const BILL_CARDS_DIR = process.env.VERCEL
-  ? path.join('/tmp', 'bill-cards')
-  : path.join(__dirname, '..', '..', 'uploads', 'bill-cards');
 
 const router = express.Router();
 router.use(protect);
@@ -39,7 +31,7 @@ router.get('/', async (req, res, next) => {
   }
 });
 
-// PATCH /api/invoices/:id/status — on marking Paid, auto-generates PDF receipt & updates Bill Card PNG
+// PATCH /api/invoices/:id/status — on marking Paid, auto-generates PDF receipt & sends WhatsApp receipt
 router.patch('/:id/status', async (req, res, next) => {
   try {
     const { paymentStatus } = req.body;
@@ -59,34 +51,29 @@ router.patch('/:id/status', async (req, res, next) => {
     const settings = await RestaurantSettings.getSingleton();
     let receiptResult = null;
 
-    if (customer) {
-      // Regenerate branded Bill Card PNG to reflect PAID / PENDING status
-      const { generateBillCardImage } = require('../../services/billCardGenerator');
-      const card = await generateBillCardImage(invoice, customer, settings);
-      invoice.billCardImageUrl = card.relativePath;
-      if (card.upiQrDataUrl) invoice.upiQrDataUrl = card.upiQrDataUrl;
-
-      if (paymentStatus === 'Paid') {
-        const { generateInvoicePdf } = require('../utils/invoicePdf');
+    if (customer && paymentStatus === 'Paid') {
+      try {
         const pdf = await generateInvoicePdf(invoice, customer);
         invoice.invoicePdfPath = pdf.relativePath;
+      } catch (pdfErr) {
+        console.error('PDF generation warning:', pdfErr.message);
+      }
 
-        const baseUrl = (
-          process.env.PUBLIC_SERVER_URL ||
-          (process.env.VERCEL_PROJECT_PRODUCTION_URL
-            ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-            : '') ||
-          'http://localhost:5000'
-        ).replace(/\/$/, '');
-        const pdfUrl = `${baseUrl}/api/invoices/${invoice._id}/pdf`;
+      const baseUrl = (
+        process.env.PUBLIC_SERVER_URL ||
+        (process.env.VERCEL_PROJECT_PRODUCTION_URL
+          ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+          : '') ||
+        'http://localhost:5000'
+      ).replace(/\/$/, '');
+      const pdfUrl = `${baseUrl}/api/invoices/${invoice._id}/pdf`;
 
-        try {
-          receiptResult = await sendPaymentReceipt(customer, invoice, pdfUrl, {
-            restaurantName: settings.restaurantName,
-          });
-        } catch (waErr) {
-          receiptResult = { sent: false, mode: 'error', error: waErr.message };
-        }
+      try {
+        receiptResult = await sendPaymentReceipt(customer, invoice, pdfUrl, {
+          restaurantName: settings.restaurantName,
+        });
+      } catch (waErr) {
+        receiptResult = { sent: false, mode: 'error', error: waErr.message };
       }
     }
 
@@ -98,7 +85,7 @@ router.patch('/:id/status', async (req, res, next) => {
         paymentStatus === 'Paid'
           ? receiptResult?.sent
             ? 'Marked Paid, PDF generated & receipt sent on WhatsApp!'
-            : 'Invoice marked as Paid and PDF receipt generated.'
+            : 'Invoice marked as Paid and PDF receipt is ready.'
           : 'Invoice marked as Pending.',
       invoice,
       whatsapp: receiptResult,
@@ -138,47 +125,7 @@ router.post('/:id/qr', async (req, res, next) => {
   }
 });
 
-// GET /api/invoices/:id/card-image — preview or download branded PNG Bill Card (800x1100)
-router.get('/:id/card-image', async (req, res, next) => {
-  try {
-    const invoice = await Invoice.findById(req.params.id);
-    if (!invoice) {
-      return res.status(404).json({ message: 'Invoice not found.' });
-    }
-
-    const customer = await Customer.findById(invoice.customerId);
-    if (!customer) {
-      return res.status(404).json({ message: 'Customer not found for this invoice.' });
-    }
-
-    let fullPath = invoice.billCardImageUrl
-      ? path.join(BILL_CARDS_DIR, path.basename(invoice.billCardImageUrl))
-      : '';
-
-    if (!fullPath || !fs.existsSync(fullPath) || req.query.refresh === 'true') {
-      const settings = await RestaurantSettings.getSingleton();
-      const { generateBillCardImage } = require('../../services/billCardGenerator');
-      const card = await generateBillCardImage(invoice, customer, settings);
-      invoice.billCardImageUrl = card.relativePath;
-      if (card.upiQrDataUrl) invoice.upiQrDataUrl = card.upiQrDataUrl;
-      await invoice.save();
-      fullPath = card.fullPath;
-    }
-
-    const fileName = path.basename(fullPath);
-    res.setHeader('Content-Type', 'image/png');
-    if (req.query.download === 'true') {
-      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
-    } else {
-      res.setHeader('Content-Disposition', `inline; filename="${fileName}"`);
-    }
-    return res.sendFile(fullPath);
-  } catch (error) {
-    return next(error);
-  }
-});
-
-// POST /api/invoices/:id/send-bill — generate Bill Card PNG & send via dual-mode WhatsApp service
+// POST /api/invoices/:id/send-bill — send bill quotation on WhatsApp
 router.post('/:id/send-bill', async (req, res, next) => {
   try {
     const invoice = await Invoice.findById(req.params.id);
@@ -192,22 +139,17 @@ router.post('/:id/send-bill', async (req, res, next) => {
     }
 
     const settings = await RestaurantSettings.getSingleton();
-
-    // Always ensure a fresh Bill Card PNG exists before sending
-    const { generateBillCardImage } = require('../../services/billCardGenerator');
-    const card = await generateBillCardImage(invoice, customer, settings);
-    invoice.billCardImageUrl = card.relativePath;
-    if (card.upiQrDataUrl) invoice.upiQrDataUrl = card.upiQrDataUrl;
+    const upiString = buildUpiIntentString({
+      upiId: settings.upiId,
+      restaurantName: settings.restaurantName,
+      amount: invoice.totalAmount,
+    });
 
     try {
-      const result = await sendMonthlyBill(customer, invoice, card.relativePath, {
+      const result = await sendMonthlyBill(customer, invoice, '', {
         restaurantName: settings.restaurantName,
         upiId: settings.upiId,
-        upiString: buildUpiIntentString({
-          upiId: settings.upiId,
-          restaurantName: settings.restaurantName,
-          amount: invoice.totalAmount,
-        }),
+        upiString,
       });
 
       invoice.whatsappSendStatus = 'Sent';
@@ -219,7 +161,7 @@ router.post('/:id/send-bill', async (req, res, next) => {
 
       return res.json({
         message: result.sent
-          ? `Bill Card sent to ${customer.name} via WhatsApp Cloud API!`
+          ? `Bill sent to ${customer.name} via WhatsApp Cloud API!`
           : `Simulated send for ${customer.name} (configure WHATSAPP_TOKEN in .env for live sending).`,
         invoice,
         ...result,
@@ -236,14 +178,13 @@ router.post('/:id/send-bill', async (req, res, next) => {
   }
 });
 
-// POST /api/invoices/send-all-unsent — bulk send Bill Cards for all unsent invoices in a month
+// POST /api/invoices/send-all-unsent — bulk send WhatsApp bills for all unsent invoices in a month
 router.post('/send-all-unsent', async (req, res, next) => {
   try {
     const now = new Date();
     const month = Number(req.body?.month || now.getUTCMonth() + 1);
     const year = Number(req.body?.year || now.getUTCFullYear());
 
-    // Ensure invoices are calculated & synced first
     const billing = await computeMonthlyBilling(month, year, { persistInvoices: true });
     const settings = await RestaurantSettings.getSingleton();
 
@@ -253,12 +194,7 @@ router.post('/send-all-unsent', async (req, res, next) => {
     let skippedCount = 0;
 
     for (const row of billing.report) {
-      if (!row.invoiceId) continue;
-      if (row.whatsappSendStatus === 'Sent') {
-        skippedCount += 1;
-        continue;
-      }
-      if ((row.totalAmount || 0) <= 0) {
+      if (!row.invoiceId || row.whatsappSendStatus === 'Sent' || (row.totalAmount || 0) <= 0) {
         skippedCount += 1;
         continue;
       }
@@ -270,12 +206,7 @@ router.post('/send-all-unsent', async (req, res, next) => {
       if (!invoice || !customer) continue;
 
       try {
-        const { generateBillCardImage } = require('../../services/billCardGenerator');
-        const card = await generateBillCardImage(invoice, customer, settings);
-        invoice.billCardImageUrl = card.relativePath;
-        if (card.upiQrDataUrl) invoice.upiQrDataUrl = card.upiQrDataUrl;
-
-        const result = await sendMonthlyBill(customer, invoice, card.relativePath, {
+        const result = await sendMonthlyBill(customer, invoice, '', {
           restaurantName: settings.restaurantName,
         });
 
@@ -309,7 +240,7 @@ router.post('/send-all-unsent', async (req, res, next) => {
   }
 });
 
-// GET /api/invoices/:id/pdf — download generated PDF invoice/receipt (creates if missing)
+// GET /api/invoices/:id/pdf — generate & stream PDF invoice directly from memory
 router.get('/:id/pdf', async (req, res, next) => {
   try {
     const invoice = await Invoice.findById(req.params.id);
@@ -322,22 +253,11 @@ router.get('/:id/pdf', async (req, res, next) => {
       return res.status(404).json({ message: 'Customer not found for this invoice.' });
     }
 
-    let fullPath = invoice.invoicePdfPath
-      ? path.join(INVOICES_DIR, path.basename(invoice.invoicePdfPath))
-      : '';
-
-    if (!fullPath || !fs.existsSync(fullPath) || req.query.refresh === 'true') {
-      const { generateInvoicePdf } = require('../utils/invoicePdf');
-      const pdf = await generateInvoicePdf(invoice, customer);
-      invoice.invoicePdfPath = pdf.relativePath;
-      await invoice.save();
-      fullPath = pdf.fullPath;
-    }
-
-    const fileName = path.basename(fullPath);
+    const { buffer, fileName } = await generateInvoicePdfBuffer(invoice, customer);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
-    return res.sendFile(fullPath);
+    res.setHeader('Content-Length', buffer.length);
+    return res.send(buffer);
   } catch (error) {
     return next(error);
   }

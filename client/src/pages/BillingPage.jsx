@@ -9,10 +9,8 @@ import {
   Search,
   AlertCircle,
   Download,
-  X,
   Settings,
   MessageCircle,
-  Image as ImageIcon,
   Send,
 } from 'lucide-react';
 import api from '../api/client';
@@ -56,11 +54,6 @@ export default function BillingPage() {
   const [downloadingId, setDownloadingId] = useState(null);
   const [sendingWaId, setSendingWaId] = useState(null);
 
-  // Bill Card Preview Modal state
-  const [cardModalRow, setCardModalRow] = useState(null);
-  const [cardImageUrl, setCardImageUrl] = useState('');
-  const [cardLoading, setCardLoading] = useState(false);
-
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
@@ -90,15 +83,6 @@ export default function BillingPage() {
     fetchReport();
   }, [fetchReport]);
 
-  // Clean up object URL when modal closes
-  const closeCardModal = () => {
-    if (cardImageUrl) {
-      window.URL.revokeObjectURL(cardImageUrl);
-    }
-    setCardImageUrl('');
-    setCardModalRow(null);
-  };
-
   const ensureInvoiceId = async (row) => {
     if (row.invoiceId) return row.invoiceId;
     const calcRes = await api.post('/billing/calculate', { month, year });
@@ -121,56 +105,6 @@ export default function BillingPage() {
       setError(err.response?.data?.message || 'Could not calculate & sync invoices.');
     } finally {
       setSyncing(false);
-    }
-  };
-
-  const handlePreviewCard = async (row) => {
-    setCardModalRow(row);
-    setCardLoading(true);
-    setError('');
-    try {
-      const invoiceId = await ensureInvoiceId(row);
-      if (!invoiceId) throw new Error('Could not create/locate invoice record.');
-
-      const res = await api.get(`/invoices/${invoiceId}/card-image`, {
-        params: { refresh: true },
-        responseType: 'blob',
-      });
-      const blob = new Blob([res.data], { type: 'image/png' });
-      const url = window.URL.createObjectURL(blob);
-      setCardImageUrl(url);
-      setCardModalRow({ ...row, invoiceId });
-    } catch (err) {
-      setError(err.response?.data?.message || 'Could not load Bill Card preview.');
-      setCardModalRow(null);
-    } finally {
-      setCardLoading(false);
-    }
-  };
-
-  const handleDownloadCard = async (row) => {
-    setError('');
-    try {
-      const invoiceId = await ensureInvoiceId(row);
-      if (!invoiceId) throw new Error('Could not create/locate invoice record.');
-
-      const res = await api.get(`/invoices/${invoiceId}/card-image`, {
-        params: { download: true, refresh: true },
-        responseType: 'blob',
-      });
-      const blob = new Blob([res.data], { type: 'image/png' });
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      const safeName = row.customerName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-      a.href = url;
-      a.download = `bill-card-${safeName}-${year}-${String(month).padStart(2, '0')}.png`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
-      showToast(`Downloaded Bill Card PNG for ${row.customerName}.`);
-    } catch (err) {
-      setError(err.response?.data?.message || 'Could not download Bill Card image.');
     }
   };
 
@@ -200,7 +134,6 @@ export default function BillingPage() {
       if (!invoiceId) throw new Error('Could not create/locate invoice record.');
 
       const res = await api.get(`/invoices/${invoiceId}/pdf`, {
-        params: { refresh: true },
         responseType: 'blob',
       });
 
@@ -214,9 +147,21 @@ export default function BillingPage() {
       a.click();
       a.remove();
       window.URL.revokeObjectURL(url);
-      showToast(`Downloaded PDF receipt for ${row.customerName}.`);
+      showToast(`Downloaded PDF invoice for ${row.customerName}.`);
     } catch (err) {
-      setError(err.response?.data?.message || 'Could not download PDF invoice.');
+      let msg = err.message || 'Could not download PDF invoice.';
+      if (err.response?.data instanceof Blob) {
+        try {
+          const text = await err.response.data.text();
+          const parsed = JSON.parse(text);
+          if (parsed?.message) msg = parsed.message;
+        } catch {
+          // keep fallback message
+        }
+      } else if (err.response?.data?.message) {
+        msg = err.response.data.message;
+      }
+      setError(msg);
     } finally {
       setDownloadingId(null);
     }
@@ -233,9 +178,9 @@ export default function BillingPage() {
       await fetchReport();
 
       if (res.data.sent) {
-        showToast(res.data.message || `Bill Card sent to ${row.customerName}!`);
+        showToast(res.data.message || `Bill sent to ${row.customerName}!`);
       } else {
-        showToast(res.data.message || 'Simulated send logged (open WhatsApp link or download PNG).');
+        showToast(res.data.message || 'Opened WhatsApp with pre-filled bill.');
         if (res.data.waMeLink) {
           window.open(res.data.waMeLink, '_blank', 'noopener,noreferrer');
         }
@@ -251,7 +196,7 @@ export default function BillingPage() {
   const handleSendAllUnsent = async () => {
     if (
       !window.confirm(
-        `Send Bill Cards on WhatsApp to all unsent customers for ${MONTHS[month - 1]} ${year}?`
+        `Send WhatsApp bills to all unsent customers for ${MONTHS[month - 1]} ${year}?`
       )
     ) {
       return;
@@ -302,7 +247,7 @@ export default function BillingPage() {
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           <span>
             Add your Restaurant <strong>UPI ID</strong> in Settings to embed scannable payment QR
-            codes inside your Bill Cards.
+            codes inside your PDF invoices.
           </span>
           <Link
             to="/settings"
@@ -352,9 +297,7 @@ export default function BillingPage() {
             ) : (
               <Send className="h-4 w-4" />
             )}
-            <span>
-              Send All Unsent Bills{unsentCount > 0 ? ` (${unsentCount})` : ''}
-            </span>
+            <span>Send All Unsent Bills{unsentCount > 0 ? ` (${unsentCount})` : ''}</span>
           </button>
 
           <button
@@ -548,15 +491,6 @@ export default function BillingPage() {
                         <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                           <button
                             type="button"
-                            onClick={() => handlePreviewCard(row)}
-                            title="Preview Bill Card PNG"
-                            className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700"
-                          >
-                            <ImageIcon className="h-3.5 w-3.5" />
-                            <span className="hidden xl:inline">Card</span>
-                          </button>
-                          <button
-                            type="button"
                             disabled={isDownloading}
                             onClick={() => handleDownloadPdf(row)}
                             title="Download PDF Invoice"
@@ -567,7 +501,7 @@ export default function BillingPage() {
                             ) : (
                               <Download className="h-3.5 w-3.5" />
                             )}
-                            <span className="hidden 2xl:inline">PDF</span>
+                            <span>PDF</span>
                           </button>
                           <button
                             type="button"
@@ -575,8 +509,8 @@ export default function BillingPage() {
                             onClick={() => handleSendWhatsAppBill(row)}
                             title={
                               waStatus === 'Sent'
-                                ? 'Resend Bill Card on WhatsApp'
-                                : 'Send Bill Card on WhatsApp'
+                                ? 'Resend Bill on WhatsApp'
+                                : 'Send Bill on WhatsApp'
                             }
                             className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-40"
                           >
@@ -615,68 +549,6 @@ export default function BillingPage() {
           </div>
         )}
       </div>
-
-      {/* Bill Card PNG Preview Modal */}
-      {cardModalRow && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/50 p-4">
-          <div className="flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-stone-100 px-5 py-3.5">
-              <div>
-                <h2 className="text-base font-semibold text-stone-900">Bill Card Preview</h2>
-                <p className="text-xs text-stone-500">
-                  {cardModalRow.customerName} • {MONTHS[month - 1]} {year}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={closeCardModal}
-                className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto bg-stone-100 p-4">
-              {cardLoading || !cardImageUrl ? (
-                <div className="flex flex-col items-center justify-center gap-2 py-20 text-sm text-stone-500">
-                  <Loader2 className="h-6 w-6 animate-spin text-brand-600" />
-                  <span>Rendering 800×1100 Bill Card PNG...</span>
-                </div>
-              ) : (
-                <img
-                  src={cardImageUrl}
-                  alt={`Bill Card for ${cardModalRow.customerName}`}
-                  className="mx-auto w-full rounded-xl shadow-md"
-                />
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 border-t border-stone-100 bg-white px-5 py-3.5">
-              <button
-                type="button"
-                onClick={() => handleDownloadCard(cardModalRow)}
-                className="btn-secondary flex-1 py-2 text-xs"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Download PNG
-              </button>
-              <button
-                type="button"
-                disabled={sendingWaId === cardModalRow.customerId || cardModalRow.totalAmount <= 0}
-                onClick={() => handleSendWhatsAppBill(cardModalRow)}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-40"
-              >
-                {sendingWaId === cardModalRow.customerId ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <MessageCircle className="h-3.5 w-3.5" />
-                )}
-                Send on WhatsApp
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
