@@ -2,10 +2,10 @@ const express = require('express');
 const Customer = require('../models/Customer');
 const DailyLog = require('../models/DailyLog');
 const Invoice = require('../models/Invoice');
-const { protect } = require('../middleware/auth');
+const { protect, requireAdmin } = require('../middleware/auth');
 
 const router = express.Router();
-router.use(protect);
+router.use(protect, requireAdmin);
 
 function startOfTodayUTC() {
   const now = new Date();

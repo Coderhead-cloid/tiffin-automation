@@ -1,9 +1,9 @@
 const express = require('express');
 const DailyMenu = require('../models/DailyMenu');
-const { protect } = require('../middleware/auth');
+const { protect, requireAdmin } = require('../middleware/auth');
 
 const router = express.Router();
-router.use(protect);
+router.use(protect, requireAdmin);
 
 function normalizeDateUTC(dateStr) {
   if (typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {

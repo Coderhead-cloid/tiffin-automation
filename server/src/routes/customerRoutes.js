@@ -1,10 +1,10 @@
 const express = require('express');
 const Customer = require('../models/Customer');
 const DailyLog = require('../models/DailyLog');
-const { protect } = require('../middleware/auth');
+const { protect, requireAdmin } = require('../middleware/auth');
 
 const router = express.Router();
-router.use(protect);
+router.use(protect, requireAdmin);
 
 // GET /api/customers?search=&planType=&mealPreference=&isActive=
 router.get('/', async (req, res, next) => {

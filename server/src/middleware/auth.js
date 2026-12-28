@@ -50,9 +50,16 @@ async function protect(req, res, next) {
 
     req.admin = admin;
     return next();
-  } catch (error) {
+  } catch {
     return res.status(401).json({ message: 'Invalid or expired token. Please log in again.' });
   }
+}
+
+function requireAdmin(req, res, next) {
+  if (!req.admin || req.admin.role === 'employee') {
+    return res.status(403).json({ message: 'Admin access required.' });
+  }
+  return next();
 }
 
 module.exports = {
@@ -60,4 +67,5 @@ module.exports = {
   generateToken,
   getCookieOptions,
   protect,
+  requireAdmin,
 };

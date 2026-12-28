@@ -24,6 +24,11 @@ const adminSchema = new mongoose.Schema(
       required: [true, 'Password hash is required'],
       select: false,
     },
+    role: {
+      type: String,
+      enum: ['admin', 'employee'],
+      default: 'admin',
+    },
   },
   { timestamps: true }
 );

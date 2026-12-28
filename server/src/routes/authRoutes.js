@@ -5,6 +5,7 @@ const {
   generateToken,
   getCookieOptions,
   protect,
+  requireAdmin,
 } = require('../middleware/auth');
 
 const router = express.Router();
@@ -32,6 +33,7 @@ router.post('/setup', async (req, res, next) => {
       username: username.trim(),
       email: email.trim().toLowerCase(),
       passwordHash,
+      role: 'admin',
     });
 
     const token = generateToken(admin._id);
@@ -125,6 +127,54 @@ router.patch('/password', protect, async (req, res, next) => {
     await admin.save();
 
     return res.json({ message: 'Password updated successfully.' });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// GET /api/auth/employees — Admin only: list employee accounts
+router.get('/employees', protect, requireAdmin, async (_req, res, next) => {
+  try {
+    const employees = await Admin.find({ role: 'employee' }).sort({ createdAt: -1 });
+    return res.json({ employees });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// POST /api/auth/employees — Admin only: create a new employee login
+router.post('/employees', protect, requireAdmin, async (req, res, next) => {
+  try {
+    const { username, email, password } = req.body;
+    if (!username || !email || !password) {
+      return res.status(400).json({ message: 'Username, email, and password are required.' });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ message: 'Password must be at least 6 characters.' });
+    }
+
+    const passwordHash = await Admin.hashPassword(password);
+    const employee = await Admin.create({
+      username: String(username).trim(),
+      email: String(email).trim().toLowerCase(),
+      passwordHash,
+      role: 'employee',
+    });
+
+    return res.status(201).json({ message: 'Employee account created.', employee });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// DELETE /api/auth/employees/:id — Admin only: remove an employee login
+router.delete('/employees/:id', protect, requireAdmin, async (req, res, next) => {
+  try {
+    const employee = await Admin.findOneAndDelete({ _id: req.params.id, role: 'employee' });
+    if (!employee) {
+      return res.status(404).json({ message: 'Employee account not found.' });
+    }
+    return res.json({ message: 'Employee account deleted.' });
   } catch (error) {
     return next(error);
   }

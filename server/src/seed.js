@@ -25,6 +25,24 @@ async function seed() {
     console.log(`Admin already exists: ${defaultEmail}`);
   }
 
+  const empEmail = process.env.SEED_EMPLOYEE_EMAIL || 'staff@tiffindesk.local';
+  const empUsername = process.env.SEED_EMPLOYEE_USERNAME || 'staff';
+  const empPassword = process.env.SEED_EMPLOYEE_PASSWORD || 'Staff@12345';
+
+  const existingEmp = await Admin.findOne({ email: empEmail });
+  if (!existingEmp) {
+    const empHash = await Admin.hashPassword(empPassword);
+    await Admin.create({
+      username: empUsername,
+      email: empEmail,
+      passwordHash: empHash,
+      role: 'employee',
+    });
+    console.log(`Seeded employee: ${empEmail} / ${empPassword}`);
+  } else {
+    console.log(`Employee already exists: ${empEmail}`);
+  }
+
   const customerCount = await Customer.countDocuments();
   if (customerCount === 0) {
     await Customer.insertMany([

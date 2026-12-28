@@ -1,9 +1,9 @@
 const express = require('express');
 const RestaurantSettings = require('../models/RestaurantSettings');
-const { protect } = require('../middleware/auth');
+const { protect, requireAdmin } = require('../middleware/auth');
 
 const router = express.Router();
-router.use(protect);
+router.use(protect, requireAdmin);
 
 // GET /api/settings
 router.get('/', async (_req, res, next) => {

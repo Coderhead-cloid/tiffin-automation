@@ -4,10 +4,10 @@ const DailyLog = require('../models/DailyLog');
 const Invoice = require('../models/Invoice');
 const RestaurantSettings = require('../models/RestaurantSettings');
 const { generateUpiQrDataUrl, buildUpiIntentString } = require('../utils/upiQr');
-const { protect } = require('../middleware/auth');
+const { protect, requireAdmin } = require('../middleware/auth');
 
 const router = express.Router();
-router.use(protect);
+router.use(protect, requireAdmin);
 
 async function computeMonthlyBilling(month, year, { persistInvoices = false } = {}) {
   const start = new Date(Date.UTC(year, month - 1, 1));

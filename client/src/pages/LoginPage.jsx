@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { UtensilsCrossed, Eye, EyeOff, Loader2, ShieldCheck } from 'lucide-react';
+import { UtensilsCrossed, Eye, EyeOff, Loader2, ShieldCheck, UserCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export default function LoginPage() {
-  const { isAuthenticated, needsSetup, login, setupAdmin } = useAuth();
+  const { admin, isAuthenticated, needsSetup, login, setupAdmin } = useAuth();
   const navigate = useNavigate();
 
+  const [loginMode, setLoginMode] = useState('admin'); // 'admin' | 'employee'
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -15,7 +16,7 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
 
   if (isAuthenticated) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={admin?.role === 'employee' ? '/pos' : '/'} replace />;
   }
 
   const handleSubmit = async (e) => {
@@ -25,10 +26,12 @@ export default function LoginPage() {
     try {
       if (needsSetup) {
         await setupAdmin(username, email, password);
+        navigate('/', { replace: true });
       } else {
-        await login(email, password);
+        const data = await login(email, password);
+        const dest = data?.admin?.role === 'employee' ? '/pos' : '/';
+        navigate(dest, { replace: true });
       }
-      navigate('/', { replace: true });
     } catch (err) {
       setError(
         err.response?.data?.message || 'Unable to authenticate. Check your connection and try again.'
@@ -49,11 +52,48 @@ export default function LoginPage() {
           <p className="mt-1 text-sm text-stone-600">
             {needsSetup
               ? 'Create your first Admin account to get started'
-              : 'Sign in to manage daily tiffins, customers & billing'}
+              : loginMode === 'employee'
+              ? 'Employee sign in for restaurant dine-in billing'
+              : 'Admin sign in to manage tiffins, customers & billing'}
           </p>
         </div>
 
         <div className="card p-6 sm:p-8">
+          {!needsSetup && (
+            <div className="mb-5 grid grid-cols-2 rounded-xl bg-stone-100 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginMode('admin');
+                  setError('');
+                }}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
+                  loginMode === 'admin'
+                    ? 'bg-white text-stone-900 shadow-sm'
+                    : 'text-stone-500 hover:text-stone-800'
+                }`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Admin Login
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginMode('employee');
+                  setError('');
+                }}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
+                  loginMode === 'employee'
+                    ? 'bg-white text-brand-700 shadow-sm'
+                    : 'text-stone-500 hover:text-stone-800'
+                }`}
+              >
+                <UserCheck className="h-3.5 w-3.5" />
+                Employee Login
+              </button>
+            </div>
+          )}
+
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
               <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
@@ -88,7 +128,11 @@ export default function LoginPage() {
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@tiffindesk.local"
+                placeholder={
+                  loginMode === 'employee'
+                    ? 'staff@tiffindesk.local'
+                    : 'admin@tiffindesk.local'
+                }
                 className="input-field"
               />
             </div>
@@ -124,14 +168,20 @@ export default function LoginPage() {
                   <span>{needsSetup ? 'Creating account...' : 'Signing in...'}</span>
                 </>
               ) : (
-                <span>{needsSetup ? 'Create Admin Account' : 'Sign in'}</span>
+                <span>
+                  {needsSetup
+                    ? 'Create Admin Account'
+                    : loginMode === 'employee'
+                    ? 'Sign in as Employee'
+                    : 'Sign in as Admin'}
+                </span>
               )}
             </button>
           </form>
 
           <div className="mt-6 flex items-center justify-center gap-2 border-t border-stone-100 pt-4 text-xs text-stone-500">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-            <span>Protected by JWT httpOnly sessions & bcrypt hashing</span>
+            <span>Protected by JWT httpOnly sessions &amp; bcrypt hashing</span>
           </div>
         </div>
       </div>

@@ -1,10 +1,10 @@
 const express = require('express');
 const DailyLog = require('../models/DailyLog');
 const Customer = require('../models/Customer');
-const { protect } = require('../middleware/auth');
+const { protect, requireAdmin } = require('../middleware/auth');
 
 const router = express.Router();
-router.use(protect);
+router.use(protect, requireAdmin);
 
 const CUSTOMER_POPULATE =
   'name whatsappNumber address planType mealPreference dietaryNotes pricePerTiffin isActive';

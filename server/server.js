@@ -12,6 +12,7 @@ const invoiceRoutes = require('./src/routes/invoiceRoutes');
 const billingRoutes = require('./src/routes/billingRoutes');
 const settingsRoutes = require('./src/routes/settingsRoutes');
 const paymentRoutes = require('./src/routes/paymentRoutes');
+const posRoutes = require('./src/routes/posRoutes');
 const { notFound, errorHandler } = require('./src/middleware/errorHandler');
 
 const app = express();
@@ -56,6 +57,7 @@ app.use('/api/invoices', invoiceRoutes);
 app.use('/api/billing', billingRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/payments', paymentRoutes);
+app.use('/api/pos', posRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

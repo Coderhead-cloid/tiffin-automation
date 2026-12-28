@@ -10,6 +10,9 @@ import {
   Loader2,
   CalendarClock,
   Play,
+  Users,
+  Trash2,
+  UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/client';
@@ -32,6 +35,15 @@ export default function SettingsPage() {
   // Test Auto-Billing state
   const [testingJob, setTestingJob] = useState(false);
   const [testResult, setTestResult] = useState(null);
+
+  // Employee Management state
+  const [employees, setEmployees] = useState([]);
+  const [empUsername, setEmpUsername] = useState('');
+  const [empEmail, setEmpEmail] = useState('');
+  const [empPassword, setEmpPassword] = useState('');
+  const [empSaving, setEmpSaving] = useState(false);
+  const [empMsg, setEmpMsg] = useState('');
+  const [empErr, setEmpErr] = useState('');
 
   // Password Change state
   const [currentPassword, setCurrentPassword] = useState('');
@@ -60,10 +72,49 @@ export default function SettingsPage() {
       .finally(() => {
         if (active) setLoadingSettings(false);
       });
+    api
+      .get('/auth/employees')
+      .then((res) => {
+        if (active) setEmployees(res.data.employees || []);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
   }, []);
+
+  const handleCreateEmployee = async (e) => {
+    e.preventDefault();
+    setEmpSaving(true);
+    setEmpMsg('');
+    setEmpErr('');
+    try {
+      const res = await api.post('/auth/employees', {
+        username: empUsername,
+        email: empEmail,
+        password: empPassword,
+      });
+      setEmployees((prev) => [res.data.employee, ...prev]);
+      setEmpUsername('');
+      setEmpEmail('');
+      setEmpPassword('');
+      setEmpMsg(`Employee "${res.data.employee.username}" created.`);
+    } catch (err) {
+      setEmpErr(err.response?.data?.message || 'Could not create employee login.');
+    } finally {
+      setEmpSaving(false);
+    }
+  };
+
+  const handleDeleteEmployee = async (emp) => {
+    if (!window.confirm(`Delete employee login "${emp.username}"?`)) return;
+    try {
+      await api.delete(`/auth/employees/${emp._id}`);
+      setEmployees((prev) => prev.filter((item) => item._id !== emp._id));
+    } catch (err) {
+      setEmpErr(err.response?.data?.message || 'Could not delete employee.');
+    }
+  };
 
   const handleSaveSettings = async (e) => {
     e.preventDefault();
@@ -291,6 +342,88 @@ export default function SettingsPage() {
               </div>
             )}
           </form>
+        )}
+      </section>
+
+      {/* Employee Logins */}
+      <section className="card p-6">
+        <div className="mb-4 flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+            <Users className="h-4 w-4" />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold text-stone-900">Employee Logins</h2>
+            <p className="text-xs text-stone-500">
+              Employees only see Restaurant Billing (POS) and Razorpay QR checkout
+            </p>
+          </div>
+        </div>
+
+        {empMsg && (
+          <div className="mb-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-sm text-emerald-700">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{empMsg}</span>
+          </div>
+        )}
+        {empErr && (
+          <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-sm text-red-700">
+            {empErr}
+          </div>
+        )}
+
+        <form onSubmit={handleCreateEmployee} className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <input
+            required
+            minLength={3}
+            value={empUsername}
+            onChange={(e) => setEmpUsername(e.target.value)}
+            placeholder="Name (e.g. Rahul)"
+            className="input-field"
+          />
+          <input
+            type="email"
+            required
+            value={empEmail}
+            onChange={(e) => setEmpEmail(e.target.value)}
+            placeholder="rahul@tiffindesk.local"
+            className="input-field"
+          />
+          <input
+            type="password"
+            required
+            minLength={6}
+            value={empPassword}
+            onChange={(e) => setEmpPassword(e.target.value)}
+            placeholder="Password (min 6)"
+            className="input-field"
+          />
+          <button type="submit" disabled={empSaving} className="btn-primary sm:col-span-3 sm:w-fit">
+            <UserPlus className="h-4 w-4" />
+            <span>{empSaving ? 'Creating...' : 'Create Employee Login'}</span>
+          </button>
+        </form>
+
+        {employees.length === 0 ? (
+          <p className="text-xs text-stone-500">No employee accounts yet.</p>
+        ) : (
+          <ul className="divide-y divide-stone-100 rounded-xl border border-stone-200">
+            {employees.map((emp) => (
+              <li key={emp._id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-stone-900">{emp.username}</p>
+                  <p className="truncate text-xs text-stone-500">{emp.email}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteEmployee(emp)}
+                  className="rounded-lg p-2 text-stone-400 hover:bg-red-50 hover:text-red-600"
+                  title="Delete Employee"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 
