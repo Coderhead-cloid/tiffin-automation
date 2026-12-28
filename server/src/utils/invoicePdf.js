@@ -1,6 +1,5 @@
 const fs = require('fs');
 const path = require('path');
-const PDFDocument = require('pdfkit');
 const DailyLog = require('../models/DailyLog');
 const RestaurantSettings = require('../models/RestaurantSettings');
 
@@ -240,6 +239,7 @@ function renderInvoiceDoc(doc, invoice, customer, { settings, monthLabel, extraL
 }
 
 async function generateInvoicePdfBuffer(invoice, customer) {
+  const PDFDocument = require('pdfkit');
   const ctx = await prepareInvoiceContext(invoice, customer);
 
   const buffer = await new Promise((resolve, reject) => {
@@ -257,6 +257,7 @@ async function generateInvoicePdfBuffer(invoice, customer) {
 }
 
 async function generateInvoicePdf(invoice, customer) {
+  const PDFDocument = require('pdfkit');
   ensureInvoicesDir();
   const ctx = await prepareInvoiceContext(invoice, customer);
   const fullPath = path.join(INVOICES_DIR, ctx.fileName);

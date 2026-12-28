@@ -3,7 +3,6 @@ const Invoice = require('../models/Invoice');
 const Customer = require('../models/Customer');
 const RestaurantSettings = require('../models/RestaurantSettings');
 const { generateUpiQrDataUrl, buildUpiIntentString } = require('../utils/upiQr');
-const { generateInvoicePdf, generateInvoicePdfBuffer } = require('../utils/invoicePdf');
 const { sendMonthlyBill, sendPaymentReceipt } = require('../../services/whatsappService');
 const { computeMonthlyBilling } = require('./billingRoutes');
 const { protect } = require('../middleware/auth');
@@ -53,6 +52,7 @@ router.patch('/:id/status', async (req, res, next) => {
 
     if (customer && paymentStatus === 'Paid') {
       try {
+        const { generateInvoicePdf } = require('../utils/invoicePdf');
         const pdf = await generateInvoicePdf(invoice, customer);
         invoice.invoicePdfPath = pdf.relativePath;
       } catch (pdfErr) {
@@ -253,6 +253,7 @@ router.get('/:id/pdf', async (req, res, next) => {
       return res.status(404).json({ message: 'Customer not found for this invoice.' });
     }
 
+    const { generateInvoicePdfBuffer } = require('../utils/invoicePdf');
     const { buffer, fileName } = await generateInvoicePdfBuffer(invoice, customer);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
