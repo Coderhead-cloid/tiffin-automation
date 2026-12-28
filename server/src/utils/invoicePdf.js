@@ -238,8 +238,13 @@ function renderInvoiceDoc(doc, invoice, customer, { settings, monthLabel, extraL
     );
 }
 
+function getPDFDocument() {
+  const mod = require('pdfkit');
+  return mod?.PDFDocument || mod?.default?.PDFDocument || mod?.default || mod;
+}
+
 async function generateInvoicePdfBuffer(invoice, customer) {
-  const PDFDocument = require('pdfkit');
+  const PDFDocument = getPDFDocument();
   const ctx = await prepareInvoiceContext(invoice, customer);
 
   const buffer = await new Promise((resolve, reject) => {
@@ -257,7 +262,7 @@ async function generateInvoicePdfBuffer(invoice, customer) {
 }
 
 async function generateInvoicePdf(invoice, customer) {
-  const PDFDocument = require('pdfkit');
+  const PDFDocument = getPDFDocument();
   ensureInvoicesDir();
   const ctx = await prepareInvoiceContext(invoice, customer);
   const fullPath = path.join(INVOICES_DIR, ctx.fileName);
