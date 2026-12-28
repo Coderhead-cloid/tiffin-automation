@@ -107,6 +107,42 @@ router.get('/menu', async (_req, res, next) => {
   }
 });
 
+// POST /api/pos/menu — add a new restaurant menu item (available to both employee & admin)
+router.post('/menu', async (req, res, next) => {
+  try {
+    const name = String(req.body.name || '').trim();
+    const category = String(req.body.category || 'Veg Main').trim();
+    const isVeg = Boolean(req.body.isVeg);
+    const hasHalfFull = Boolean(req.body.hasHalfFull);
+    const priceFull = Number(req.body.priceFull);
+    const priceHalf = hasHalfFull ? Number(req.body.priceHalf) : null;
+
+    if (!name) {
+      return res.status(400).json({ message: 'Item name is required.' });
+    }
+    if (!Number.isFinite(priceFull) || priceFull <= 0) {
+      return res.status(400).json({ message: 'Full / Regular price must be greater than 0.' });
+    }
+    if (hasHalfFull && (!Number.isFinite(priceHalf) || priceHalf <= 0)) {
+      return res.status(400).json({ message: 'Half price must be greater than 0.' });
+    }
+
+    const item = await MenuItem.create({
+      name,
+      category,
+      isVeg,
+      hasHalfFull,
+      priceHalf,
+      priceFull,
+      isAvailable: true,
+    });
+
+    return res.status(201).json({ message: `"${item.name}" added to menu.`, item });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 // GET /api/pos/orders — recent dine-in orders
 router.get('/orders', async (_req, res, next) => {
   try {

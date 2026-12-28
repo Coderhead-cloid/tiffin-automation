@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -21,6 +22,7 @@ const navItems = [
 export default function DashboardLayout() {
   const { admin, logout } = useAuth();
   const location = useLocation();
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
 
   const currentItem =
     navItems.find((item) =>
@@ -86,7 +88,7 @@ export default function DashboardLayout() {
           </div>
           <button
             type="button"
-            onClick={logout}
+            onClick={() => setConfirmSignOut(true)}
             className="flex w-full items-center justify-center gap-2 rounded-xl border border-stone-200 px-3 py-2 text-sm font-medium text-stone-700 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700"
           >
             <LogOut className="h-4 w-4" />
@@ -117,7 +119,7 @@ export default function DashboardLayout() {
             </span>
             <button
               type="button"
-              onClick={logout}
+              onClick={() => setConfirmSignOut(true)}
               title="Sign out"
               className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-stone-200 text-stone-600 transition hover:bg-red-50 hover:text-red-600 lg:hidden"
             >
@@ -165,6 +167,35 @@ export default function DashboardLayout() {
           ))}
         </div>
       </nav>
+
+      {/* Admin Sign Out Confirmation Modal */}
+      {confirmSignOut && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/50 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
+            <h2 className="text-lg font-semibold text-stone-900">Confirm Sign Out</h2>
+            <p className="mt-2 text-sm text-stone-600">
+              Do you want to confirm sign out?
+            </p>
+            <div className="mt-6 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmSignOut(false)}
+                className="btn-secondary"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={logout}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
+              >
+                <LogOut className="h-4 w-4" />
+                Confirm
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

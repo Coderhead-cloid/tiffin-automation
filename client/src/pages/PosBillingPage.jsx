@@ -50,6 +50,17 @@ export default function PosBillingPage() {
   // Sign-out confirmation modal state
   const [confirmSignOut, setConfirmSignOut] = useState(false);
 
+  // Add Menu Item modal state
+  const [addItemOpen, setAddItemOpen] = useState(false);
+  const [newItemName, setNewItemName] = useState('');
+  const [newItemCategory, setNewItemCategory] = useState('Veg Main');
+  const [newItemIsVeg, setNewItemIsVeg] = useState(true);
+  const [newItemHasHalfFull, setNewItemHasHalfFull] = useState(true);
+  const [newItemPriceHalf, setNewItemPriceHalf] = useState('');
+  const [newItemPriceFull, setNewItemPriceFull] = useState('');
+  const [savingNewItem, setSavingNewItem] = useState(false);
+  const [newItemError, setNewItemError] = useState('');
+
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -162,6 +173,32 @@ export default function PosBillingPage() {
     setQrModal(null);
   };
 
+  const handleAddMenuItem = async (e) => {
+    e.preventDefault();
+    setSavingNewItem(true);
+    setNewItemError('');
+    try {
+      const res = await api.post('/pos/menu', {
+        name: newItemName,
+        category: newItemCategory,
+        isVeg: newItemIsVeg,
+        hasHalfFull: newItemHasHalfFull,
+        priceHalf: newItemHasHalfFull ? Number(newItemPriceHalf) : null,
+        priceFull: Number(newItemPriceFull),
+      });
+      setMenuItems((prev) => [...prev, res.data.item].sort((a, b) => a.name.localeCompare(b.name)));
+      setAddItemOpen(false);
+      setNewItemName('');
+      setNewItemPriceHalf('');
+      setNewItemPriceFull('');
+      showToast(res.data.message || 'New item added to menu!');
+    } catch (err) {
+      setNewItemError(err.response?.data?.message || 'Could not add menu item.');
+    } finally {
+      setSavingNewItem(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-stone-50 text-stone-900">
       {/* Left Sidebar — ONLY Billing + Sign Out on the LEFT side */}
@@ -258,15 +295,28 @@ export default function PosBillingPage() {
             <section className="space-y-4 xl:col-span-8">
               {/* Search & Category Filters */}
               <div className="card space-y-3 p-4">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
-                  <input
-                    type="text"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search dishes (e.g. Dal Makhani, Paneer, Naan)..."
-                    className="input-field pl-10"
-                  />
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                  <div className="relative flex-1">
+                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+                    <input
+                      type="text"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Search dishes (e.g. Dal Makhani, Paneer, Naan)..."
+                      className="input-field pl-10"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewItemError('');
+                      setAddItemOpen(true);
+                    }}
+                    className="btn-primary shrink-0 py-2.5"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Add Item</span>
+                  </button>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {CATEGORIES.map((cat) => (
@@ -506,6 +556,129 @@ export default function PosBillingPage() {
           </div>
         </main>
       </div>
+
+      {/* Add New Menu Item Modal */}
+      {addItemOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-stone-900/50 p-0 sm:items-center sm:p-4">
+          <div className="w-full max-w-md rounded-t-2xl bg-white p-6 shadow-2xl sm:rounded-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-base font-semibold text-stone-900">Add New Menu Item</h2>
+              <button
+                type="button"
+                onClick={() => setAddItemOpen(false)}
+                className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {newItemError && (
+              <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-red-700">
+                {newItemError}
+              </div>
+            )}
+
+            <form onSubmit={handleAddMenuItem} className="space-y-3.5">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-stone-700">
+                  Item Name *
+                </label>
+                <input
+                  required
+                  value={newItemName}
+                  onChange={(e) => setNewItemName(e.target.value)}
+                  placeholder="e.g. Malai Kofta"
+                  className="input-field"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-stone-700">Category</label>
+                  <select
+                    value={newItemCategory}
+                    onChange={(e) => setNewItemCategory(e.target.value)}
+                    className="input-field"
+                  >
+                    {CATEGORIES.filter((c) => c !== 'All').map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-stone-700">Type</label>
+                  <select
+                    value={newItemIsVeg ? 'veg' : 'nonveg'}
+                    onChange={(e) => setNewItemIsVeg(e.target.value === 'veg')}
+                    className="input-field"
+                  >
+                    <option value="veg">Veg</option>
+                    <option value="nonveg">Non-Veg</option>
+                  </select>
+                </div>
+              </div>
+
+              <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-stone-700">
+                <input
+                  type="checkbox"
+                  checked={newItemHasHalfFull}
+                  onChange={(e) => setNewItemHasHalfFull(e.target.checked)}
+                  className="h-4 w-4 rounded border-stone-300 text-brand-600 focus:ring-brand-500"
+                />
+                <span>Has Half &amp; Full portions</span>
+              </label>
+
+              <div className="grid grid-cols-2 gap-3">
+                {newItemHasHalfFull && (
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-stone-700">
+                      Half Price (₹) *
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min="1"
+                      value={newItemPriceHalf}
+                      onChange={(e) => setNewItemPriceHalf(e.target.value)}
+                      placeholder="140"
+                      className="input-field"
+                    />
+                  </div>
+                )}
+                <div className={newItemHasHalfFull ? '' : 'col-span-2'}>
+                  <label className="mb-1 block text-xs font-medium text-stone-700">
+                    {newItemHasHalfFull ? 'Full Price (₹) *' : 'Price (₹) *'}
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    value={newItemPriceFull}
+                    onChange={(e) => setNewItemPriceFull(e.target.value)}
+                    placeholder="240"
+                    className="input-field"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAddItemOpen(false)}
+                  className="btn-secondary"
+                >
+                  Cancel
+                </button>
+                <button type="submit" disabled={savingNewItem} className="btn-primary">
+                  {savingNewItem ? 'Adding...' : 'Add Item'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Sign Out Confirmation Modal */}
       {confirmSignOut && (

@@ -45,6 +45,9 @@ export default function SettingsPage() {
   const [empMsg, setEmpMsg] = useState('');
   const [empErr, setEmpErr] = useState('');
 
+  // Sign-out confirmation state
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
+
   // Password Change state
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -503,13 +506,41 @@ export default function SettingsPage() {
         </p>
         <button
           type="button"
-          onClick={logout}
+          onClick={() => setConfirmSignOut(true)}
           className="mt-4 inline-flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-100"
         >
           <LogOut className="h-4 w-4" />
           <span>Sign out</span>
         </button>
       </section>
+
+      {confirmSignOut && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/50 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
+            <h2 className="text-lg font-semibold text-stone-900">Confirm Sign Out</h2>
+            <p className="mt-2 text-sm text-stone-600">
+              Do you want to confirm sign out?
+            </p>
+            <div className="mt-6 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmSignOut(false)}
+                className="btn-secondary"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={logout}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
+              >
+                <LogOut className="h-4 w-4" />
+                Confirm
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
