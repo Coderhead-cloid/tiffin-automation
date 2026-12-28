@@ -1,0 +1,382 @@
+import { useEffect, useState } from 'react';
+import {
+  Store,
+  Shield,
+  KeyRound,
+  LogOut,
+  CheckCircle2,
+  Save,
+  AlertCircle,
+  Loader2,
+  CalendarClock,
+  Play,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import api from '../api/client';
+
+export default function SettingsPage() {
+  const { admin, logout } = useAuth();
+
+  // Restaurant & Auto-Billing Settings state
+  const [restaurantName, setRestaurantName] = useState('');
+  const [upiId, setUpiId] = useState('');
+  const [contactNumber, setContactNumber] = useState('');
+  const [address, setAddress] = useState('');
+  const [autoSendWhatsappEnabled, setAutoSendWhatsappEnabled] = useState(false);
+  const [autoSendTime, setAutoSendTime] = useState('20:00');
+  const [loadingSettings, setLoadingSettings] = useState(true);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsMsg, setSettingsMsg] = useState('');
+  const [settingsErr, setSettingsErr] = useState('');
+
+  // Test Auto-Billing state
+  const [testingJob, setTestingJob] = useState(false);
+  const [testResult, setTestResult] = useState(null);
+
+  // Password Change state
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/settings')
+      .then((res) => {
+        if (!active) return;
+        const s = res.data.settings || {};
+        setRestaurantName(s.restaurantName || '');
+        setUpiId(s.upiId || '');
+        setContactNumber(s.contactNumber || '');
+        setAddress(s.address || '');
+        setAutoSendWhatsappEnabled(Boolean(s.autoSendWhatsappEnabled));
+        setAutoSendTime(s.autoSendTime || '20:00');
+      })
+      .catch(() => {
+        if (active) setSettingsErr('Could not load restaurant settings.');
+      })
+      .finally(() => {
+        if (active) setLoadingSettings(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSaveSettings = async (e) => {
+    e.preventDefault();
+    setSavingSettings(true);
+    setSettingsMsg('');
+    setSettingsErr('');
+    try {
+      const res = await api.put('/settings', {
+        restaurantName,
+        upiId,
+        contactNumber,
+        address,
+        autoSendWhatsappEnabled,
+        autoSendTime,
+      });
+      const s = res.data.settings || {};
+      setRestaurantName(s.restaurantName || '');
+      setUpiId(s.upiId || '');
+      setContactNumber(s.contactNumber || '');
+      setAddress(s.address || '');
+      setAutoSendWhatsappEnabled(Boolean(s.autoSendWhatsappEnabled));
+      setAutoSendTime(s.autoSendTime || '20:00');
+      setSettingsMsg('Settings saved. Bill Cards & month-end scheduler updated.');
+    } catch (err) {
+      setSettingsErr(err.response?.data?.message || 'Could not save restaurant settings.');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleTestAutoBilling = async () => {
+    if (
+      !window.confirm(
+        'Run the full month-end auto-billing flow now for the current month? This will calculate invoices, generate Bill Card PNGs, and send (or simulate) WhatsApp bills.'
+      )
+    ) {
+      return;
+    }
+
+    setTestingJob(true);
+    setSettingsErr('');
+    setTestResult(null);
+    try {
+      const res = await api.post('/billing/test-auto-billing');
+      setTestResult(res.data);
+    } catch (err) {
+      setSettingsErr(err.response?.data?.message || 'Auto-billing test failed.');
+    } finally {
+      setTestingJob(false);
+    }
+  };
+
+  const handlePasswordChange = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setMessage('');
+    setError('');
+    try {
+      await api.patch('/auth/password', { currentPassword, newPassword });
+      setMessage('Password updated successfully.');
+      setCurrentPassword('');
+      setNewPassword('');
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not update password.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="max-w-2xl space-y-6">
+      {/* Restaurant Settings + Auto-Billing Scheduler */}
+      <section className="card p-6">
+        <div className="mb-4 flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
+            <Store className="h-4 w-4" />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold text-stone-900">Restaurant Settings</h2>
+            <p className="text-xs text-stone-500">
+              Used on branded Bill Card PNGs, dynamic UPI QR codes &amp; PDF invoices
+            </p>
+          </div>
+        </div>
+
+        {settingsMsg && (
+          <div className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-700">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{settingsMsg}</span>
+          </div>
+        )}
+        {settingsErr && (
+          <div className="mb-4 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{settingsErr}</span>
+          </div>
+        )}
+
+        {loadingSettings ? (
+          <div className="flex items-center gap-2 py-6 text-sm text-stone-500">
+            <Loader2 className="h-4 w-4 animate-spin text-brand-600" />
+            <span>Loading settings...</span>
+          </div>
+        ) : (
+          <form onSubmit={handleSaveSettings} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-stone-700">
+                  Restaurant Name *
+                </label>
+                <input
+                  required
+                  value={restaurantName}
+                  onChange={(e) => setRestaurantName(e.target.value)}
+                  placeholder="Annapurna Tiffin Kitchen"
+                  className="input-field"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-stone-700">
+                  UPI ID (pa)
+                </label>
+                <input
+                  value={upiId}
+                  onChange={(e) => setUpiId(e.target.value)}
+                  placeholder="kitchen@okicici"
+                  className="input-field"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-stone-700">
+                Contact Number
+              </label>
+              <input
+                value={contactNumber}
+                onChange={(e) => setContactNumber(e.target.value)}
+                placeholder="+919876543210"
+                className="input-field"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-stone-700">
+                Kitchen Address
+              </label>
+              <textarea
+                rows={2}
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="Shop 12, Main Market, Sector 14, Gurugram"
+                className="input-field"
+              />
+            </div>
+
+            {/* Smart Month-End Auto-Send Controls */}
+            <div className="rounded-2xl border border-stone-200 bg-stone-50/70 p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <CalendarClock className="h-4 w-4 text-brand-600" />
+                <h3 className="text-sm font-semibold text-stone-900">
+                  Month-End Auto-Billing &amp; WhatsApp
+                </h3>
+              </div>
+
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-stone-800">
+                  <input
+                    type="checkbox"
+                    checked={autoSendWhatsappEnabled}
+                    onChange={(e) => setAutoSendWhatsappEnabled(e.target.checked)}
+                    className="h-4 w-4 rounded border-stone-300 text-brand-600 focus:ring-brand-500"
+                  />
+                  <span>Auto-send Bill Cards on the last day of every month</span>
+                </label>
+
+                <div className="flex items-center gap-2">
+                  <label className="text-xs font-medium text-stone-600">Send Time (IST)</label>
+                  <input
+                    type="time"
+                    value={autoSendTime}
+                    onChange={(e) => setAutoSendTime(e.target.value)}
+                    className="input-field w-32 py-1.5 text-sm"
+                  />
+                </div>
+              </div>
+
+              <p className="text-xs text-stone-500">
+                Automatically detects 28, 29 (leap year), 30, or 31-day month-end in{' '}
+                <strong>Asia/Kolkata</strong> timezone.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="submit" disabled={savingSettings} className="btn-primary">
+                <Save className="h-4 w-4" />
+                <span>{savingSettings ? 'Saving...' : 'Save Restaurant Settings'}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={testingJob}
+                onClick={handleTestAutoBilling}
+                className="btn-secondary border-brand-200 text-brand-700 hover:bg-brand-50"
+              >
+                {testingJob ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Play className="h-4 w-4" />
+                )}
+                <span>{testingJob ? 'Running...' : 'Test Auto-Billing Now'}</span>
+              </button>
+            </div>
+
+            {testResult && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-800 space-y-1">
+                <p className="font-semibold">{testResult.message}</p>
+                <p>
+                  Invoices: <strong>{testResult.totalInvoices}</strong> • Cards Generated:{' '}
+                  <strong>{testResult.cardsGenerated}</strong> • Sent:{' '}
+                  <strong>{testResult.sentCount}</strong> • Simulated:{' '}
+                  <strong>{testResult.simulatedCount}</strong> • Failed:{' '}
+                  <strong>{testResult.failedCount}</strong>
+                </p>
+              </div>
+            )}
+          </form>
+        )}
+      </section>
+
+      {/* Admin Profile */}
+      <section className="card p-6">
+        <div className="flex items-center gap-4">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-100 text-lg font-bold uppercase text-brand-700">
+            {(admin?.username || 'A').charAt(0)}
+          </div>
+          <div>
+            <h2 className="text-base font-semibold text-stone-900">{admin?.username}</h2>
+            <p className="text-sm text-stone-500">{admin?.email}</p>
+          </div>
+        </div>
+        <div className="mt-4 flex items-center gap-2 rounded-xl bg-stone-50 px-3.5 py-2.5 text-xs text-stone-600">
+          <Shield className="h-4 w-4 text-emerald-600" />
+          <span>Authenticated with JWT httpOnly cookie &amp; bcrypt password hashing</span>
+        </div>
+      </section>
+
+      {/* Change Password */}
+      <section className="card p-6">
+        <div className="mb-4 flex items-center gap-2">
+          <KeyRound className="h-4 w-4 text-brand-600" />
+          <h2 className="text-base font-semibold text-stone-900">Change Password</h2>
+        </div>
+
+        {message && (
+          <div className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-700">
+            <CheckCircle2 className="h-4 w-4" />
+            <span>{message}</span>
+          </div>
+        )}
+        {error && (
+          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handlePasswordChange} className="space-y-4">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-stone-700">
+              Current Password
+            </label>
+            <input
+              type="password"
+              required
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              className="input-field"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-stone-700">
+              New Password (min 8 characters)
+            </label>
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              className="input-field"
+            />
+          </div>
+          <button type="submit" disabled={saving} className="btn-primary">
+            {saving ? 'Updating...' : 'Update Password'}
+          </button>
+        </form>
+      </section>
+
+      {/* Sign Out */}
+      <section className="card p-6">
+        <h2 className="text-base font-semibold text-stone-900">Session</h2>
+        <p className="mt-1 text-sm text-stone-500">
+          Clear your JWT session cookie and return to the login screen.
+        </p>
+        <button
+          type="button"
+          onClick={logout}
+          className="mt-4 inline-flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-100"
+        >
+          <LogOut className="h-4 w-4" />
+          <span>Sign out</span>
+        </button>
+      </section>
+    </div>
+  );
+}
