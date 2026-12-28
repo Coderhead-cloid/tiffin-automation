@@ -536,7 +536,7 @@ export default function BillingPage() {
                             {isBusy
                               ? '...'
                               : row.paymentStatus === 'Paid'
-                              ? 'Mark Pending'
+                              ? 'Mark Unpaid'
                               : 'Mark Paid'}
                           </button>
                         </div>
