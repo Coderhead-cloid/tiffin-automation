@@ -1,6 +1,7 @@
 const express = require('express');
 const DailyLog = require('../models/DailyLog');
 const Customer = require('../models/Customer');
+const { syncCustomerInvoiceForDate } = require('../utils/invoiceSync');
 const { protect, requireAdmin } = require('../middleware/auth');
 
 const router = express.Router();
@@ -125,6 +126,13 @@ router.post('/bulk-deliver', async (req, res, next) => {
 
     const result = await DailyLog.updateMany(filter, { $set: { status: 'Delivered' } });
 
+    // Sync monthly invoices for all active customers affected by bulk update
+    await Promise.all(
+      activeIds.map((customerId) =>
+        syncCustomerInvoiceForDate(customerId, date).catch(() => {})
+      )
+    );
+
     return res.json({
       message: `${result.modifiedCount} pending delivery log(s) marked as Delivered.`,
       modifiedCount: result.modifiedCount,
@@ -151,7 +159,14 @@ router.patch('/:id', async (req, res, next) => {
     if (!log) {
       return res.status(404).json({ message: 'Daily log not found.' });
     }
-    return res.json({ log });
+
+    // Immediately recalculate customer's monthly invoice when status changes (Delivered <-> Skipped <-> Pending)
+    const updatedInvoice = await syncCustomerInvoiceForDate(
+      log.customerId?._id || log.customerId,
+      log.date
+    ).catch(() => null);
+
+    return res.json({ log, invoice: updatedInvoice });
   } catch (error) {
     return next(error);
   }
@@ -179,6 +194,8 @@ router.post('/:id/extras', async (req, res, next) => {
     if (!log) {
       return res.status(404).json({ message: 'Daily log not found.' });
     }
+
+    await syncCustomerInvoiceForDate(log.customerId?._id || log.customerId, log.date).catch(() => {});
     return res.json({ log });
   } catch (error) {
     return next(error);
@@ -200,6 +217,7 @@ router.delete('/:id/extras/:index', async (req, res, next) => {
     log.extraItems.splice(index, 1);
     await log.save();
     await log.populate('customerId', CUSTOMER_POPULATE);
+    await syncCustomerInvoiceForDate(log.customerId?._id || log.customerId, log.date).catch(() => {});
 
     return res.json({ log });
   } catch (error) {
