@@ -8,6 +8,7 @@ import {
   Settings,
   LogOut,
   UtensilsCrossed,
+  Utensils,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -15,6 +16,7 @@ const navItems = [
   { to: '/', label: 'Overview', fullLabel: 'Dashboard Overview', icon: LayoutDashboard, end: true },
   { to: '/customers', label: 'Customers', fullLabel: 'Customers', icon: Users },
   { to: '/dispatch', label: 'Dispatch', fullLabel: 'Daily Dispatch', icon: Truck },
+  { to: '/menu-items', label: 'Menu', fullLabel: 'Menu Items', icon: Utensils },
   { to: '/billing', label: 'Billing', fullLabel: 'Billing & Invoices', icon: ReceiptIndianRupee },
   { to: '/settings', label: 'Settings', fullLabel: 'Settings', icon: Settings },
 ];
@@ -139,7 +141,7 @@ export default function DashboardLayout() {
         aria-label="Mobile navigation"
         className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-stone-200 bg-white/95 backdrop-blur lg:hidden"
       >
-        <div className="grid grid-cols-5 px-1 pt-1.5">
+        <div className="grid grid-cols-6 px-1 pt-1.5">
           {navItems.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}

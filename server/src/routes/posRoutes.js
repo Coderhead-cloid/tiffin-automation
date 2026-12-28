@@ -3,7 +3,7 @@ const MenuItem = require('../models/MenuItem');
 const PosOrder = require('../models/PosOrder');
 const RestaurantSettings = require('../models/RestaurantSettings');
 const { generateUpiQrDataUrl } = require('../utils/upiQr');
-const { protect } = require('../middleware/auth');
+const { protect, requireAdmin } = require('../middleware/auth');
 
 const router = express.Router();
 router.use(protect);
@@ -138,6 +138,54 @@ router.post('/menu', async (req, res, next) => {
     });
 
     return res.status(201).json({ message: `"${item.name}" added to menu.`, item });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// PUT /api/pos/menu/:id — Admin only: edit an existing restaurant menu item
+router.put('/menu/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const name = String(req.body.name || '').trim();
+    const category = String(req.body.category || 'Veg Main').trim();
+    const isVeg = Boolean(req.body.isVeg);
+    const hasHalfFull = Boolean(req.body.hasHalfFull);
+    const priceFull = Number(req.body.priceFull);
+    const priceHalf = hasHalfFull ? Number(req.body.priceHalf) : null;
+
+    if (!name) {
+      return res.status(400).json({ message: 'Item name is required.' });
+    }
+    if (!Number.isFinite(priceFull) || priceFull <= 0) {
+      return res.status(400).json({ message: 'Full / Regular price must be greater than 0.' });
+    }
+    if (hasHalfFull && (!Number.isFinite(priceHalf) || priceHalf <= 0)) {
+      return res.status(400).json({ message: 'Half price must be greater than 0.' });
+    }
+
+    const item = await MenuItem.findByIdAndUpdate(
+      req.params.id,
+      { name, category, isVeg, hasHalfFull, priceHalf, priceFull },
+      { new: true, runValidators: true }
+    );
+    if (!item) {
+      return res.status(404).json({ message: 'Menu item not found.' });
+    }
+
+    return res.json({ message: `"${item.name}" updated.`, item });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// DELETE /api/pos/menu/:id — Admin only: remove a restaurant menu item
+router.delete('/menu/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const item = await MenuItem.findByIdAndDelete(req.params.id);
+    if (!item) {
+      return res.status(404).json({ message: 'Menu item not found.' });
+    }
+    return res.json({ message: `"${item.name}" removed from menu.` });
   } catch (error) {
     return next(error);
   }
