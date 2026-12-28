@@ -1,6 +1,5 @@
 const express = require('express');
 const RestaurantSettings = require('../models/RestaurantSettings');
-const { rescheduleMonthlyBillingCron } = require('../../jobs/monthlyBillingJob');
 const { protect } = require('../middleware/auth');
 
 const router = express.Router();
@@ -56,8 +55,11 @@ router.put('/', async (req, res, next) => {
       { new: true, upsert: true, runValidators: true }
     );
 
-    // Reschedule daily month-end cron job to match the updated time immediately
-    await rescheduleMonthlyBillingCron();
+    // Reschedule daily month-end cron job to match the updated time immediately (local server only)
+    if (!process.env.VERCEL) {
+      const { rescheduleMonthlyBillingCron } = require('../../jobs/monthlyBillingJob');
+      await rescheduleMonthlyBillingCron();
+    }
 
     return res.json({ message: 'Restaurant settings saved.', settings });
   } catch (error) {

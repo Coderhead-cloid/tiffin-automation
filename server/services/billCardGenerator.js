@@ -1,6 +1,5 @@
 const fs = require('fs');
 const path = require('path');
-const sharp = require('sharp');
 const { generateUpiQrDataUrl } = require('../src/utils/upiQr');
 
 const MONTH_NAMES = [
@@ -241,6 +240,7 @@ async function generateBillCardImage(invoice, customer, settings = {}) {
   const fileName = `bill-card-${safeName}-${invoice.year}-${String(invoice.month).padStart(2, '0')}-${invoice._id}.png`;
   const fullPath = path.join(BILL_CARDS_DIR, fileName);
 
+  const sharp = require('sharp');
   await sharp(Buffer.from(svg))
     .resize(800, 1100)
     .png({ compressionLevel: 8 })

@@ -5,11 +5,16 @@ const Invoice = require('../models/Invoice');
 const Customer = require('../models/Customer');
 const RestaurantSettings = require('../models/RestaurantSettings');
 const { generateUpiQrDataUrl, buildUpiIntentString } = require('../utils/upiQr');
-const { generateInvoicePdf, INVOICES_DIR } = require('../utils/invoicePdf');
-const { generateBillCardImage, BILL_CARDS_DIR } = require('../../services/billCardGenerator');
 const { sendMonthlyBill, sendPaymentReceipt } = require('../../services/whatsappService');
 const { computeMonthlyBilling } = require('./billingRoutes');
 const { protect } = require('../middleware/auth');
+
+const INVOICES_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'invoices')
+  : path.join(__dirname, '..', '..', 'invoices');
+const BILL_CARDS_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'bill-cards')
+  : path.join(__dirname, '..', '..', 'uploads', 'bill-cards');
 
 const router = express.Router();
 router.use(protect);
@@ -56,11 +61,13 @@ router.patch('/:id/status', async (req, res, next) => {
 
     if (customer) {
       // Regenerate branded Bill Card PNG to reflect PAID / PENDING status
+      const { generateBillCardImage } = require('../../services/billCardGenerator');
       const card = await generateBillCardImage(invoice, customer, settings);
       invoice.billCardImageUrl = card.relativePath;
       if (card.upiQrDataUrl) invoice.upiQrDataUrl = card.upiQrDataUrl;
 
       if (paymentStatus === 'Paid') {
+        const { generateInvoicePdf } = require('../utils/invoicePdf');
         const pdf = await generateInvoicePdf(invoice, customer);
         invoice.invoicePdfPath = pdf.relativePath;
 
@@ -150,6 +157,7 @@ router.get('/:id/card-image', async (req, res, next) => {
 
     if (!fullPath || !fs.existsSync(fullPath) || req.query.refresh === 'true') {
       const settings = await RestaurantSettings.getSingleton();
+      const { generateBillCardImage } = require('../../services/billCardGenerator');
       const card = await generateBillCardImage(invoice, customer, settings);
       invoice.billCardImageUrl = card.relativePath;
       if (card.upiQrDataUrl) invoice.upiQrDataUrl = card.upiQrDataUrl;
@@ -186,6 +194,7 @@ router.post('/:id/send-bill', async (req, res, next) => {
     const settings = await RestaurantSettings.getSingleton();
 
     // Always ensure a fresh Bill Card PNG exists before sending
+    const { generateBillCardImage } = require('../../services/billCardGenerator');
     const card = await generateBillCardImage(invoice, customer, settings);
     invoice.billCardImageUrl = card.relativePath;
     if (card.upiQrDataUrl) invoice.upiQrDataUrl = card.upiQrDataUrl;
@@ -261,6 +270,7 @@ router.post('/send-all-unsent', async (req, res, next) => {
       if (!invoice || !customer) continue;
 
       try {
+        const { generateBillCardImage } = require('../../services/billCardGenerator');
         const card = await generateBillCardImage(invoice, customer, settings);
         invoice.billCardImageUrl = card.relativePath;
         if (card.upiQrDataUrl) invoice.upiQrDataUrl = card.upiQrDataUrl;
@@ -317,6 +327,7 @@ router.get('/:id/pdf', async (req, res, next) => {
       : '';
 
     if (!fullPath || !fs.existsSync(fullPath) || req.query.refresh === 'true') {
+      const { generateInvoicePdf } = require('../utils/invoicePdf');
       const pdf = await generateInvoicePdf(invoice, customer);
       invoice.invoicePdfPath = pdf.relativePath;
       await invoice.save();

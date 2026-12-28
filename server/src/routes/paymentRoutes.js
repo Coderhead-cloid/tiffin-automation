@@ -3,7 +3,6 @@ const crypto = require('crypto');
 const Invoice = require('../models/Invoice');
 const Customer = require('../models/Customer');
 const RestaurantSettings = require('../models/RestaurantSettings');
-const { generateInvoicePdf } = require('../utils/invoicePdf');
 const { sendPaymentReceipt } = require('../../services/whatsappService');
 
 const router = express.Router();
@@ -68,6 +67,7 @@ router.post('/webhook', async (req, res, next) => {
     const customer = await Customer.findById(invoice.customerId);
     let whatsapp = null;
     if (customer) {
+      const { generateInvoicePdf } = require('../utils/invoicePdf');
       const pdf = await generateInvoicePdf(invoice, customer);
       invoice.invoicePdfPath = pdf.relativePath;
 

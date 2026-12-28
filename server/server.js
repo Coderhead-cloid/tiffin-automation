@@ -12,7 +12,6 @@ const invoiceRoutes = require('./src/routes/invoiceRoutes');
 const billingRoutes = require('./src/routes/billingRoutes');
 const settingsRoutes = require('./src/routes/settingsRoutes');
 const paymentRoutes = require('./src/routes/paymentRoutes');
-const { startMonthlyBillingCron } = require('./jobs/monthlyBillingJob');
 const { notFound, errorHandler } = require('./src/middleware/errorHandler');
 
 const app = express();
@@ -65,6 +64,7 @@ const PORT = process.env.PORT || 5000;
 
 // Start local HTTP server and in-process cron only outside Vercel serverless runtime
 if (require.main === module && !process.env.VERCEL) {
+  const { startMonthlyBillingCron } = require('./jobs/monthlyBillingJob');
   connectDB()
     .then(() => {
       startMonthlyBillingCron();
