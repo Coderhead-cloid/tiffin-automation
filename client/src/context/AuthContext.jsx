@@ -2,27 +2,51 @@ import { createContext, useContext, useEffect, useState, useCallback } from 'rea
 import api from '../api/client';
 
 const AuthContext = createContext(null);
+const ADMIN_CACHE_KEY = 'tiffin_cached_admin';
+
+function readCachedAdmin() {
+  try {
+    const raw = sessionStorage.getItem(ADMIN_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedAdmin(admin) {
+  try {
+    if (admin) sessionStorage.setItem(ADMIN_CACHE_KEY, JSON.stringify(admin));
+    else sessionStorage.removeItem(ADMIN_CACHE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export function AuthProvider({ children }) {
-  const [admin, setAdmin] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const cached = readCachedAdmin();
+  const [admin, setAdmin] = useState(cached);
+  // Skip blocking spinner when a cached session already exists
+  const [loading, setLoading] = useState(!cached);
   const [needsSetup, setNeedsSetup] = useState(false);
 
   const checkSession = useCallback(async () => {
-    setLoading(true);
     try {
-      const statusRes = await api.get('/auth/status');
-      setNeedsSetup(Boolean(statusRes.data?.needsSetup));
-
-      if (statusRes.data?.needsSetup) {
-        setAdmin(null);
-        return;
-      }
-
+      // Single fast call: /auth/me first (eliminates sequential /auth/status waterfall)
       const meRes = await api.get('/auth/me');
-      setAdmin(meRes.data?.admin || null);
+      const nextAdmin = meRes.data?.admin || null;
+      setAdmin(nextAdmin);
+      setNeedsSetup(false);
+      writeCachedAdmin(nextAdmin);
     } catch {
       setAdmin(null);
+      writeCachedAdmin(null);
+      // Only check /auth/status when unauthenticated
+      try {
+        const statusRes = await api.get('/auth/status');
+        setNeedsSetup(Boolean(statusRes.data?.needsSetup));
+      } catch {
+        setNeedsSetup(false);
+      }
     } finally {
       setLoading(false);
     }
@@ -38,6 +62,7 @@ export function AuthProvider({ children }) {
       localStorage.setItem('tiffin_token', res.data.token);
     }
     setAdmin(res.data.admin);
+    writeCachedAdmin(res.data.admin);
     setNeedsSetup(false);
     return res.data;
   };
@@ -48,6 +73,7 @@ export function AuthProvider({ children }) {
       localStorage.setItem('tiffin_token', res.data.token);
     }
     setAdmin(res.data.admin);
+    writeCachedAdmin(res.data.admin);
     setNeedsSetup(false);
     return res.data;
   };
@@ -57,6 +83,8 @@ export function AuthProvider({ children }) {
       await api.post('/auth/logout');
     } finally {
       localStorage.removeItem('tiffin_token');
+      writeCachedAdmin(null);
+      sessionStorage.removeItem('tiffin_overview_cache');
       setAdmin(null);
     }
   };

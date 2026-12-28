@@ -12,6 +12,25 @@ import {
 } from 'lucide-react';
 import api from '../api/client';
 
+const OVERVIEW_CACHE_KEY = 'tiffin_overview_cache';
+
+function readCachedOverview() {
+  try {
+    const raw = sessionStorage.getItem(OVERVIEW_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedOverview(data) {
+  try {
+    sessionStorage.setItem(OVERVIEW_CACHE_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 function StatCard({ label, value, hint, icon: Icon, tone = 'brand' }) {
   const tones = {
     brand: 'bg-brand-50 text-brand-600',
@@ -40,8 +59,9 @@ function StatCard({ label, value, hint, icon: Icon, tone = 'brand' }) {
 }
 
 export default function OverviewPage() {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const cached = readCachedOverview();
+  const [data, setData] = useState(cached);
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -49,10 +69,15 @@ export default function OverviewPage() {
     api
       .get('/dashboard/overview')
       .then((res) => {
-        if (active) setData(res.data);
+        if (!active) return;
+        setData(res.data);
+        writeCachedOverview(res.data);
+        setError('');
       })
       .catch((err) => {
-        if (active) setError(err.response?.data?.message || 'Could not load overview metrics.');
+        if (active && !cached) {
+          setError(err.response?.data?.message || 'Could not load overview metrics.');
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -72,11 +97,11 @@ export default function OverviewPage() {
     );
   }
 
-  if (error) {
+  if (error || !data) {
     return (
       <div className="card flex items-center gap-3 border-red-200 bg-red-50 p-4 text-sm text-red-700">
         <AlertCircle className="h-5 w-5 shrink-0" />
-        <span>{error}</span>
+        <span>{error || 'Could not load overview metrics.'}</span>
       </div>
     );
   }

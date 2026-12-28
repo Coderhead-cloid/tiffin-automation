@@ -12,7 +12,7 @@ function startOfTodayUTC() {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 }
 
-// GET /api/dashboard/overview
+// GET /api/dashboard/overview — collapsed into 3 lean parallel queries for fast response
 router.get('/overview', async (_req, res, next) => {
   try {
     const today = startOfTodayUTC();
@@ -22,64 +22,114 @@ router.get('/overview', async (_req, res, next) => {
     const monthStart = new Date(Date.UTC(currentYear, currentMonth - 1, 1));
     const monthEnd = new Date(Date.UTC(currentYear, currentMonth, 1));
 
-    const [
-      totalCustomers,
-      activeCustomers,
-      activeCustomerDocs,
-      lunchPlanCount,
-      dinnerPlanCount,
-      bothPlanCount,
-      todayLogs,
-      monthDeliveredLogs,
-      pendingInvoices,
-      paidMonthInvoices,
-    ] = await Promise.all([
-      Customer.countDocuments(),
-      Customer.countDocuments({ isActive: true }),
-      Customer.find({ isActive: true }).select('_id pricePerTiffin'),
-      Customer.countDocuments({ isActive: true, planType: 'Lunch' }),
-      Customer.countDocuments({ isActive: true, planType: 'Dinner' }),
-      Customer.countDocuments({ isActive: true, planType: 'Both' }),
-      DailyLog.find({ date: { $gte: today, $lt: tomorrow } }).populate('customerId', 'name'),
+    // Only 3 lean queries in parallel instead of 10 separate round-trips
+    const [customers, monthLogs, invoices] = await Promise.all([
+      Customer.find({})
+        .select('_id name isActive planType pricePerTiffin')
+        .lean(),
       DailyLog.find({
         date: { $gte: monthStart, $lt: monthEnd },
-        status: 'Delivered',
-      }).select('customerId extraItems'),
-      Invoice.find({ paymentStatus: 'Pending' }),
-      Invoice.find({ month: currentMonth, year: currentYear, paymentStatus: 'Paid' }),
+      })
+        .select('date customerId mealType status extraItems')
+        .lean(),
+      Invoice.find({
+        $or: [
+          { paymentStatus: 'Pending' },
+          { month: currentMonth, year: currentYear, paymentStatus: 'Paid' },
+        ],
+      })
+        .select('paymentStatus totalAmount month year')
+        .lean(),
     ]);
 
-    const todayDelivered = todayLogs.filter((l) => l.status === 'Delivered').length;
-    const todaySkipped = todayLogs.filter((l) => l.status === 'Skipped').length;
-    const todayPending = todayLogs.filter((l) => l.status === 'Pending').length;
-    const expectedMeals = lunchPlanCount + dinnerPlanCount + bothPlanCount * 2;
-    const todayTotalTiffins = Math.max(expectedMeals, todayLogs.length);
+    const customerMap = new Map();
+    let activeCustomers = 0;
+    let lunchPlanCount = 0;
+    let dinnerPlanCount = 0;
+    let bothPlanCount = 0;
 
-    // Current Month Estimated Revenue from delivered DailyLog records + extra items
-    const priceByCustomer = new Map(
-      activeCustomerDocs.map((c) => [String(c._id), Number(c.pricePerTiffin) || 0])
-    );
-    let currentMonthEstimatedRevenue = 0;
-    for (const log of monthDeliveredLogs) {
-      const rate = priceByCustomer.get(String(log.customerId)) || 0;
-      const extras = Array.isArray(log.extraItems)
-        ? log.extraItems.reduce((s, item) => s + (Number(item.price) || 0), 0)
-        : 0;
-      currentMonthEstimatedRevenue += rate + extras;
+    for (const c of customers) {
+      const id = String(c._id);
+      customerMap.set(id, c);
+      if (!c.isActive) continue;
+      activeCustomers += 1;
+      if (c.planType === 'Lunch') lunchPlanCount += 1;
+      else if (c.planType === 'Dinner') dinnerPlanCount += 1;
+      else if (c.planType === 'Both') bothPlanCount += 1;
     }
 
-    const pendingAmount = pendingInvoices.reduce((sum, inv) => sum + (inv.totalAmount || 0), 0);
-    const collectedThisMonth = paidMonthInvoices.reduce(
-      (sum, inv) => sum + (inv.totalAmount || 0),
-      0
-    );
+    const todayMs = today.getTime();
+    const tomorrowMs = tomorrow.getTime();
 
+    let todayDelivered = 0;
+    let todaySkipped = 0;
+    let todayPending = 0;
+    let todayTotalLogged = 0;
+    const recentLogs = [];
+
+    let monthDeliveredCount = 0;
+    let currentMonthEstimatedRevenue = 0;
+
+    for (const log of monthLogs) {
+      const logTime = new Date(log.date).getTime();
+      const isToday = logTime >= todayMs && logTime < tomorrowMs;
+      const cid = String(log.customerId);
+      const cust = customerMap.get(cid);
+
+      if (isToday) {
+        todayTotalLogged += 1;
+        if (log.status === 'Delivered') todayDelivered += 1;
+        else if (log.status === 'Skipped') todaySkipped += 1;
+        else todayPending += 1;
+
+        if (recentLogs.length < 6) {
+          recentLogs.push({
+            _id: log._id,
+            mealType: log.mealType,
+            status: log.status,
+            customerId: cust ? { _id: cust._id, name: cust.name } : null,
+          });
+        }
+      }
+
+      if (log.status === 'Delivered' && cust?.isActive) {
+        monthDeliveredCount += 1;
+        const rate = Number(cust.pricePerTiffin) || 0;
+        const extras = Array.isArray(log.extraItems)
+          ? log.extraItems.reduce((s, item) => s + (Number(item.price) || 0), 0)
+          : 0;
+        currentMonthEstimatedRevenue += rate + extras;
+      }
+    }
+
+    const expectedMeals = lunchPlanCount + dinnerPlanCount + bothPlanCount * 2;
+    const todayTotalTiffins = Math.max(expectedMeals, todayTotalLogged);
+
+    let pendingInvoicesCount = 0;
+    let pendingAmount = 0;
+    let collectedThisMonth = 0;
+
+    for (const inv of invoices) {
+      const amt = Number(inv.totalAmount) || 0;
+      if (inv.paymentStatus === 'Pending') {
+        pendingInvoicesCount += 1;
+        pendingAmount += amt;
+      } else if (
+        inv.paymentStatus === 'Paid' &&
+        inv.month === currentMonth &&
+        inv.year === currentYear
+      ) {
+        collectedThisMonth += amt;
+      }
+    }
+
+    res.set('Cache-Control', 'private, max-age=10, stale-while-revalidate=30');
     return res.json({
       date: today.toISOString(),
       month: currentMonth,
       year: currentYear,
       customers: {
-        total: totalCustomers,
+        total: customers.length,
         active: activeCustomers,
         lunchOnly: lunchPlanCount,
         dinnerOnly: dinnerPlanCount,
@@ -90,17 +140,17 @@ router.get('/overview', async (_req, res, next) => {
         delivered: todayDelivered,
         skipped: todaySkipped,
         pending: todayPending,
-        totalLogged: todayLogs.length,
+        totalLogged: todayTotalLogged,
         expectedMeals,
       },
       billing: {
         estimatedRevenueThisMonth: currentMonthEstimatedRevenue,
-        monthDeliveredCount: monthDeliveredLogs.length,
-        pendingInvoicesCount: pendingInvoices.length,
+        monthDeliveredCount,
+        pendingInvoicesCount,
         pendingAmount,
         collectedThisMonth,
       },
-      recentLogs: todayLogs.slice(0, 6),
+      recentLogs,
     });
   } catch (error) {
     return next(error);

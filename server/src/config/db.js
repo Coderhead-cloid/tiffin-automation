@@ -15,10 +15,16 @@ async function connectDB() {
   mongoose.set('strictQuery', true);
 
   if (!cachedPromise) {
-    cachedPromise = mongoose.connect(uri).catch((err) => {
-      cachedPromise = null;
-      throw err;
-    });
+    cachedPromise = mongoose
+      .connect(uri, {
+        maxPoolSize: 5,
+        serverSelectionTimeoutMS: 5000,
+        connectTimeoutMS: 10000,
+      })
+      .catch((err) => {
+        cachedPromise = null;
+        throw err;
+      });
   }
 
   const conn = await cachedPromise;
