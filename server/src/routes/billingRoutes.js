@@ -51,16 +51,24 @@ async function computeMonthlyBilling(month, year, { persistInvoices = false } = 
 
     let totalDelivered = 0;
     let totalSkipped = 0;
+    let lunchDelivered = 0;
+    let dinnerDelivered = 0;
+    let lunchSkipped = 0;
+    let dinnerSkipped = 0;
     let extraCharges = 0;
 
     for (const log of logs) {
       if (log.status === 'Delivered') {
         totalDelivered += 1;
+        if (log.mealType === 'Lunch') lunchDelivered += 1;
+        else if (log.mealType === 'Dinner') dinnerDelivered += 1;
         if (Array.isArray(log.extraItems)) {
           extraCharges += log.extraItems.reduce((sum, item) => sum + (Number(item.price) || 0), 0);
         }
       } else if (log.status === 'Skipped') {
         totalSkipped += 1;
+        if (log.mealType === 'Lunch') lunchSkipped += 1;
+        else if (log.mealType === 'Dinner') dinnerSkipped += 1;
       }
     }
 
@@ -119,6 +127,10 @@ async function computeMonthlyBilling(month, year, { persistInvoices = false } = 
       pricePerTiffin,
       totalDelivered,
       totalSkipped,
+      lunchDelivered,
+      dinnerDelivered,
+      lunchSkipped,
+      dinnerSkipped,
       tiffinCharges,
       extraCharges,
       totalAmount,

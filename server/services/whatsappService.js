@@ -178,10 +178,15 @@ async function sendMonthlyBill(customer, invoice, billCardImagePath, options = {
   const restaurantName = options.restaurantName || 'TiffinDesk Kitchen';
   const amountStr = Number(invoice.totalAmount || 0).toLocaleString('en-IN');
 
+  const mealBreakdown =
+    options.lunchDelivered != null || options.dinnerDelivered != null
+      ? ` (Lunch: ${options.lunchDelivered || 0}, Dinner: ${options.dinnerDelivered || 0})`
+      : '';
+
   const captionLines = [
     `Hello ${customer?.name || 'Customer'},`,
-    `Your tiffin bill from *${restaurantName}* for *${monthLabel}* is *₹${amountStr}*.`,
-    `Delivered: ${invoice.totalDelivered ?? 0} | Skipped: ${invoice.totalSkipped ?? 0} | Extras: ₹${Number(invoice.extraCharges || 0).toLocaleString('en-IN')}`,
+    `Your monthly tiffin bill from *${restaurantName}* for *${monthLabel}* is *₹${amountStr}*.`,
+    `Delivered: ${invoice.totalDelivered ?? 0}${mealBreakdown} | Skipped: ${invoice.totalSkipped ?? 0} (excluded) | Extras: ₹${Number(invoice.extraCharges || 0).toLocaleString('en-IN')}`,
   ];
   if (options.upiId) captionLines.push(`UPI ID: ${options.upiId}`);
   if (options.upiString) captionLines.push(`Pay via UPI: ${options.upiString}`);

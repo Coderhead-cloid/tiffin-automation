@@ -129,6 +129,8 @@ async function runMonthlyBillingJob({ month, year, force = false } = {}) {
         restaurantName: settings.restaurantName,
         upiId: settings.upiId,
         upiString,
+        lunchDelivered: row.lunchDelivered,
+        dinnerDelivered: row.dinnerDelivered,
       });
 
       invoice.whatsappSendStatus = waResult.sent ? 'Sent' : 'Failed';

@@ -50,6 +50,8 @@ export default function BillingPage() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [bulkSending, setBulkSending] = useState(false);
+  const [sendingSelected, setSendingSelected] = useState(false);
+  const [selectedIds, setSelectedIds] = useState([]);
   const [updatingId, setUpdatingId] = useState(null);
   const [downloadingId, setDownloadingId] = useState(null);
   const [sendingWaId, setSendingWaId] = useState(null);
@@ -212,6 +214,42 @@ export default function BillingPage() {
     }
   };
 
+  const handleSendSelected = async () => {
+    if (selectedIds.length === 0) return;
+    if (
+      !window.confirm(
+        `Send monthly bills via WhatsApp to ${selectedIds.length} selected customer(s) for ${MONTHS[month - 1]} ${year}?`
+      )
+    ) {
+      return;
+    }
+
+    setSendingSelected(true);
+    setError('');
+    try {
+      const res = await api.post('/invoices/send-selected', {
+        month,
+        year,
+        customerIds: selectedIds,
+      });
+      await fetchReport();
+      setSelectedIds([]);
+      showToast(res.data.message || 'Selected bills processed.');
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not send selected bills.');
+    } finally {
+      setSendingSelected(false);
+    }
+  };
+
+  const toggleSelectOne = (customerId) => {
+    setSelectedIds((prev) =>
+      prev.includes(customerId)
+        ? prev.filter((id) => id !== customerId)
+        : [...prev, customerId]
+    );
+  };
+
   const unsentCount = report.filter(
     (r) => r.whatsappSendStatus !== 'Sent' && r.totalAmount > 0
   ).length;
@@ -224,6 +262,18 @@ export default function BillingPage() {
     const matchesStatus = !statusFilter || row.paymentStatus === statusFilter;
     return matchesSearch && matchesStatus;
   });
+
+  const visibleIds = filteredRows.map((r) => r.customerId);
+  const allVisibleSelected =
+    visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => [...new Set([...prev, ...visibleIds])]);
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -283,6 +333,24 @@ export default function BillingPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {selectedIds.length > 0 && (
+            <button
+              type="button"
+              onClick={handleSendSelected}
+              disabled={sendingSelected}
+              className="btn-ternary"
+            >
+              {sendingSelected ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
+              <span>
+                {sendingSelected ? 'Sending...' : `Send Selected (${selectedIds.length})`}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleSendAllUnsent}
@@ -407,6 +475,15 @@ export default function BillingPage() {
             <table className="min-w-full divide-y divide-stone-100 text-left text-sm">
               <thead className="bg-stone-50 text-xs font-semibold uppercase tracking-wide text-stone-500">
                 <tr>
+                  <th className="w-10 px-4 py-3 text-center">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all customers"
+                      checked={allVisibleSelected}
+                      onChange={toggleSelectAllVisible}
+                      className="h-4 w-4 cursor-pointer rounded border-stone-300 text-brand-600 focus:ring-brand-500"
+                    />
+                  </th>
                   <th className="px-4 py-3">Customer</th>
                   <th className="px-4 py-3 text-center">Delivered / Skip</th>
                   <th className="px-4 py-3 text-right">Total Payable</th>
@@ -423,7 +500,21 @@ export default function BillingPage() {
                   const waStatus = row.whatsappSendStatus || 'Not Sent';
 
                   return (
-                    <tr key={row.customerId} className="transition hover:bg-stone-50/70">
+                    <tr
+                      key={row.customerId}
+                      className={`transition hover:bg-stone-50/70 ${
+                        selectedIds.includes(row.customerId) ? 'bg-brand-50/40' : ''
+                      }`}
+                    >
+                      <td className="w-10 px-4 py-3.5 text-center">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${row.customerName}`}
+                          checked={selectedIds.includes(row.customerId)}
+                          onChange={() => toggleSelectOne(row.customerId)}
+                          className="h-4 w-4 cursor-pointer rounded border-stone-300 text-brand-600 focus:ring-brand-500"
+                        />
+                      </td>
                       <td className="px-4 py-3.5">
                         <p className="font-semibold text-stone-900">{row.customerName}</p>
                         <p className="text-xs text-stone-500">
