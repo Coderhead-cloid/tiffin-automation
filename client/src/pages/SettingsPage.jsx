@@ -37,7 +37,9 @@ export default function SettingsPage() {
   const [testingWa, setTestingWa] = useState(false);
   const [testWaResult, setTestWaResult] = useState(null);
 
-  // Test Auto-Billing state
+  // Auto Send multi-customer state
+  const [customers, setCustomers] = useState([]);
+  const [selectedCustomerIds, setSelectedCustomerIds] = useState([]);
   const [testingJob, setTestingJob] = useState(false);
   const [testResult, setTestResult] = useState(null);
 
@@ -84,6 +86,15 @@ export default function SettingsPage() {
       .get('/auth/employees')
       .then((res) => {
         if (active) setEmployees(res.data.employees || []);
+      })
+      .catch(() => {});
+    api
+      .get('/customers', { params: { isActive: 'true' } })
+      .then((res) => {
+        if (!active) return;
+        const list = res.data.customers || [];
+        setCustomers(list);
+        setSelectedCustomerIds(list.map((c) => c._id));
       })
       .catch(() => {});
     return () => {
@@ -175,10 +186,32 @@ export default function SettingsPage() {
     }
   };
 
+  const allCustomersSelected =
+    customers.length > 0 && selectedCustomerIds.length === customers.length;
+
+  const toggleSelectCustomer = (id) => {
+    setSelectedCustomerIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllCustomers = () => {
+    if (allCustomersSelected) {
+      setSelectedCustomerIds([]);
+    } else {
+      setSelectedCustomerIds(customers.map((c) => c._id));
+    }
+  };
+
   const handleTestAutoBilling = async () => {
+    if (selectedCustomerIds.length === 0) {
+      setSettingsErr('Please select at least one customer to send bills.');
+      return;
+    }
+
     if (
       !window.confirm(
-        'Run the full month-end auto-billing flow now for the current month? This will calculate invoices, generate Bill Card PNGs, and send (or simulate) WhatsApp bills.'
+        `Send monthly bills via WhatsApp to ${selectedCustomerIds.length} selected customer(s) for the current month?`
       )
     ) {
       return;
@@ -188,10 +221,15 @@ export default function SettingsPage() {
     setSettingsErr('');
     setTestResult(null);
     try {
-      const res = await api.post('/billing/test-auto-billing');
+      const now = new Date();
+      const res = await api.post('/invoices/send-selected', {
+        month: now.getMonth() + 1,
+        year: now.getFullYear(),
+        customerIds: selectedCustomerIds,
+      });
       setTestResult(res.data);
     } catch (err) {
-      setSettingsErr(err.response?.data?.message || 'Auto-billing test failed.');
+      setSettingsErr(err.response?.data?.message || 'Auto send failed.');
     } finally {
       setTestingJob(false);
     }
@@ -332,6 +370,51 @@ export default function SettingsPage() {
                 </div>
               </div>
 
+              {/* Multi-customer selector for Auto Send */}
+              <div className="border-t border-stone-200 pt-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-stone-700">
+                    Select Customers for Auto Send ({selectedCustomerIds.length}/{customers.length})
+                  </label>
+                  {customers.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={toggleSelectAllCustomers}
+                      className="text-xs font-semibold text-brand-600 hover:text-brand-700"
+                    >
+                      {allCustomersSelected ? 'Deselect All' : 'Select All'}
+                    </button>
+                  )}
+                </div>
+
+                {customers.length === 0 ? (
+                  <p className="text-xs text-stone-500">No active customers found.</p>
+                ) : (
+                  <div className="max-h-44 overflow-y-auto rounded-xl border border-stone-200 bg-white divide-y divide-stone-100">
+                    {customers.map((c) => {
+                      const checked = selectedCustomerIds.includes(c._id);
+                      return (
+                        <label
+                          key={c._id}
+                          className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-xs hover:bg-stone-50"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleSelectCustomer(c._id)}
+                              className="h-3.5 w-3.5 rounded border-stone-300 text-brand-600 focus:ring-brand-500"
+                            />
+                            <span className="truncate font-medium text-stone-900">{c.name}</span>
+                          </div>
+                          <span className="shrink-0 text-stone-500">{c.whatsappNumber}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               <div className="border-t border-stone-200 pt-3 space-y-2.5">
                 <label className="block text-xs font-semibold text-stone-700">
                   Test Auto-Send (Single Number — Won&apos;t Spam Customers)
@@ -392,7 +475,7 @@ export default function SettingsPage() {
 
               <button
                 type="button"
-                disabled={testingJob}
+                disabled={testingJob || selectedCustomerIds.length === 0}
                 onClick={handleTestAutoBilling}
                 className="btn-secondary border-brand-200 text-brand-700 hover:bg-brand-50"
               >
@@ -401,7 +484,11 @@ export default function SettingsPage() {
                 ) : (
                   <Play className="h-4 w-4" />
                 )}
-                <span>{testingJob ? 'Running...' : 'Test Auto-Billing Now'}</span>
+                <span>
+                  {testingJob
+                    ? 'Sending...'
+                    : `Auto Send${selectedCustomerIds.length > 0 ? ` (${selectedCustomerIds.length})` : ''}`}
+                </span>
               </button>
             </div>
 
@@ -409,11 +496,9 @@ export default function SettingsPage() {
               <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-800 space-y-1">
                 <p className="font-semibold">{testResult.message}</p>
                 <p>
-                  Invoices: <strong>{testResult.totalInvoices}</strong> • Cards Generated:{' '}
-                  <strong>{testResult.cardsGenerated}</strong> • Sent:{' '}
-                  <strong>{testResult.sentCount}</strong> • Simulated:{' '}
-                  <strong>{testResult.simulatedCount}</strong> • Failed:{' '}
-                  <strong>{testResult.failedCount}</strong>
+                  Sent: <strong>{testResult.sentCount ?? 0}</strong> • Failed:{' '}
+                  <strong>{testResult.failedCount ?? 0}</strong> • Skipped:{' '}
+                  <strong>{testResult.skippedCount ?? 0}</strong>
                 </p>
               </div>
             )}
@@ -585,6 +670,31 @@ export default function SettingsPage() {
           <LogOut className="h-4 w-4" />
           <span>Sign out</span>
         </button>
+      </section>
+
+      {/* Version Details */}
+      <section className="card p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-stone-900">Version Details</h2>
+            <p className="mt-0.5 text-xs text-stone-500">
+              TiffinDesk — Restaurant &amp; Tiffin Automation Platform
+            </p>
+          </div>
+          <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200/70">
+            v1.0.0 • Live
+          </span>
+        </div>
+        <div className="mt-3 grid grid-cols-1 gap-2 border-t border-stone-100 pt-3 text-xs text-stone-600 sm:grid-cols-2">
+          <p>
+            <strong className="text-stone-800">Modules:</strong> Overview, Customers, Dispatch,
+            Menu Items, Billing &amp; PDFs, Staff POS
+          </p>
+          <p>
+            <strong className="text-stone-800">Billing Engine:</strong> Monthly IST Auto-Send &amp;
+            Meta WhatsApp Cloud API
+          </p>
+        </div>
       </section>
 
       {confirmSignOut && (

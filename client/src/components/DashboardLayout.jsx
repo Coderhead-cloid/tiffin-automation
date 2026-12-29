@@ -116,9 +116,6 @@ export default function DashboardLayout() {
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="hidden rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 ring-1 ring-emerald-200/70 sm:inline-flex">
-              Phase 1 Live
-            </span>
             <button
               type="button"
               onClick={() => setConfirmSignOut(true)}
