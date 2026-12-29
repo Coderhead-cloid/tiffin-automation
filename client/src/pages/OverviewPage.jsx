@@ -189,10 +189,10 @@ export default function OverviewPage() {
               <ArrowRight className="h-4 w-4 text-stone-400" />
             </Link>
             <Link
-              to="/billing"
+              to="/invoices"
               className="flex items-center justify-between rounded-xl border border-stone-200 px-3.5 py-2.5 text-sm font-medium text-stone-800 transition hover:border-brand-300 hover:bg-brand-50/50"
             >
-              <span>View Monthly Billing Report</span>
+              <span>View Monthly Invoices</span>
               <ArrowRight className="h-4 w-4 text-stone-400" />
             </Link>
             <Link

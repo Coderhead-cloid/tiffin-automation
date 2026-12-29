@@ -10,6 +10,7 @@ import BillingPage from './pages/BillingPage';
 import SettingsPage from './pages/SettingsPage';
 import MenuItemsPage from './pages/MenuItemsPage';
 import PosBillingPage from './pages/PosBillingPage';
+import PosBillingView from './components/PosBillingView';
 
 export default function App() {
   return (
@@ -26,7 +27,8 @@ export default function App() {
             <Route path="customers" element={<CustomersPage />} />
             <Route path="dispatch" element={<DispatchPage />} />
             <Route path="menu-items" element={<MenuItemsPage />} />
-            <Route path="billing" element={<BillingPage />} />
+            <Route path="billing" element={<PosBillingView />} />
+            <Route path="invoices" element={<BillingPage />} />
             <Route path="settings" element={<SettingsPage />} />
           </Route>
         </Route>

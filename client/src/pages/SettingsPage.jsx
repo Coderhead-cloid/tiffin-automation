@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   Store,
-  Shield,
   KeyRound,
   LogOut,
   CheckCircle2,
@@ -598,10 +597,6 @@ export default function SettingsPage() {
             <h2 className="text-base font-semibold text-stone-900">{admin?.username}</h2>
             <p className="text-sm text-stone-500">{admin?.email}</p>
           </div>
-        </div>
-        <div className="mt-4 flex items-center gap-2 rounded-xl bg-stone-50 px-3.5 py-2.5 text-xs text-stone-600">
-          <Shield className="h-4 w-4 text-emerald-600" />
-          <span>Authenticated with JWT httpOnly cookie &amp; bcrypt password hashing</span>
         </div>
       </section>
 
