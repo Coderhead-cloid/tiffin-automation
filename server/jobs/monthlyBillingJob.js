@@ -9,21 +9,29 @@ const { buildUpiIntentString } = require('../src/utils/upiQr');
 
 let activeCronTask = null;
 
-function getISTParts(date = new Date()) {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
-  const [year, month, day] = formatter.format(date).split('-').map(Number);
-  return { year, month, day };
+function getISTDate(date = new Date()) {
+  return new Date(date.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
 }
 
+function getISTParts(date = new Date()) {
+  const istNow = getISTDate(date);
+  return {
+    year: istNow.getFullYear(),
+    month: istNow.getMonth() + 1,
+    day: istNow.getDate(),
+  };
+}
+
+/**
+ * Checks whether today is the last day of the month in Asia/Kolkata (IST)
+ * by advancing the IST date by 1 day and checking if tomorrow's date is 1.
+ * Accurately handles 28, 29 (leap years), 30, and 31-day months.
+ */
 function isLastDayOfMonthIST(date = new Date()) {
-  const { year, month, day } = getISTParts(date);
-  const lastDayOfMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  return day === lastDayOfMonth;
+  const istNow = getISTDate(date);
+  const tomorrow = new Date(istNow);
+  tomorrow.setDate(istNow.getDate() + 1);
+  return tomorrow.getDate() === 1;
 }
 
 function parseSendTime(timeStr = '20:00') {
@@ -198,8 +206,13 @@ async function startMonthlyBillingCron() {
     }
   );
 
+  const now = new Date();
+  const istNowDisplay = now.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
   console.log(
-    `[MonthlyBillingJob] Scheduled daily at ${normalized} IST (triggers on actual last day of month).`
+    `[MonthlyBillingJob] Scheduled daily at ${normalized} IST (Asia/Kolkata) — triggers on actual last day of month.`
+  );
+  console.log(
+    `[MonthlyBillingJob] Timezone check | Server UTC/raw: ${now.toISOString()} | Current IST: ${istNowDisplay}`
   );
   return activeCronTask;
 }
