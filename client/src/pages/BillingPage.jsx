@@ -178,12 +178,9 @@ export default function BillingPage() {
       await fetchReport();
 
       if (res.data.sent) {
-        showToast(res.data.message || `Bill sent to ${row.customerName}!`);
+        showToast(res.data.message || `Bill sent to ${row.customerName} via WhatsApp!`);
       } else {
-        showToast(res.data.message || 'Opened WhatsApp with pre-filled bill.');
-        if (res.data.waMeLink) {
-          window.open(res.data.waMeLink, '_blank', 'noopener,noreferrer');
-        }
+        setError(res.data.message || 'WhatsApp API did not confirm delivery.');
       }
     } catch (err) {
       await fetchReport();

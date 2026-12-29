@@ -177,33 +177,53 @@ router.post('/:id/send-bill', async (req, res, next) => {
       amount: invoice.totalAmount,
     });
 
+    // Silently generate bill/QR PNG on backend for WhatsApp attachment (never displayed in UI)
+    let cardFullPath = '';
     try {
-      const result = await sendMonthlyBill(customer, invoice, '', {
+      const { generateBillCardImage } = require('../../services/billCardGenerator');
+      const card = await generateBillCardImage(invoice, customer, settings);
+      invoice.billCardImageUrl = card.relativePath;
+      if (card.upiQrDataUrl) invoice.upiQrDataUrl = card.upiQrDataUrl;
+      cardFullPath = card.fullPath;
+    } catch (cardErr) {
+      console.warn('[SendBill] Silent image gen failed:', cardErr.message);
+    }
+
+    try {
+      const result = await sendMonthlyBill(customer, invoice, cardFullPath, {
         restaurantName: settings.restaurantName,
         upiId: settings.upiId,
         upiString,
       });
 
-      invoice.whatsappSendStatus = 'Sent';
+      invoice.whatsappSendStatus = result.sent ? 'Sent' : 'Failed';
       invoice.lastSentAt = new Date();
-      invoice.lastSendError = result.simulated
-        ? 'Simulated (WHATSAPP_TOKEN not configured)'
-        : '';
+      invoice.lastSendError = result.sent ? '' : 'Meta API did not return a message_id.';
       await invoice.save();
 
-      return res.json({
+      return res.status(result.sent ? 200 : 502).json({
+        ok: result.sent,
         message: result.sent
-          ? `Bill sent to ${customer.name} via WhatsApp Cloud API!`
-          : `Simulated send for ${customer.name} (configure WHATSAPP_TOKEN in .env for live sending).`,
+          ? result.mode === 'image'
+            ? `Bill image sent to ${customer.name} via WhatsApp! (${result.messageId})`
+            : `Bill sent as text fallback to ${customer.name}. (${result.messageId})`
+          : 'WhatsApp API did not confirm delivery.',
         invoice,
         ...result,
       });
     } catch (waErr) {
+      const errDetail = waErr.metaError || { code: waErr.code, message: waErr.message };
       invoice.whatsappSendStatus = 'Failed';
       invoice.lastSentAt = new Date();
-      invoice.lastSendError = waErr.message;
+      invoice.lastSendError = errDetail.message;
       await invoice.save();
-      throw waErr;
+
+      return res.status(waErr.statusCode && waErr.statusCode >= 400 ? waErr.statusCode : 500).json({
+        ok: false,
+        message: errDetail.message,
+        error: errDetail,
+        invoice,
+      });
     }
   } catch (error) {
     return next(error);
@@ -221,7 +241,6 @@ router.post('/send-all-unsent', async (req, res, next) => {
     const settings = await RestaurantSettings.getSingleton();
 
     let sentCount = 0;
-    let simulatedCount = 0;
     let failedCount = 0;
     let skippedCount = 0;
 
@@ -237,33 +256,47 @@ router.post('/send-all-unsent', async (req, res, next) => {
       ]);
       if (!invoice || !customer) continue;
 
+      let cardFullPath = '';
       try {
-        const result = await sendMonthlyBill(customer, invoice, '', {
+        const { generateBillCardImage } = require('../../services/billCardGenerator');
+        const card = await generateBillCardImage(invoice, customer, settings);
+        invoice.billCardImageUrl = card.relativePath;
+        if (card.upiQrDataUrl) invoice.upiQrDataUrl = card.upiQrDataUrl;
+        cardFullPath = card.fullPath;
+      } catch (cardErr) {
+        console.warn('[SendAllUnsent] Silent image gen failed:', cardErr.message);
+      }
+
+      try {
+        const result = await sendMonthlyBill(customer, invoice, cardFullPath, {
           restaurantName: settings.restaurantName,
+          upiId: settings.upiId,
+          upiString: buildUpiIntentString({
+            upiId: settings.upiId,
+            restaurantName: settings.restaurantName,
+            amount: invoice.totalAmount,
+          }),
         });
 
-        invoice.whatsappSendStatus = 'Sent';
+        invoice.whatsappSendStatus = result.sent ? 'Sent' : 'Failed';
         invoice.lastSentAt = new Date();
-        invoice.lastSendError = result.simulated
-          ? 'Simulated (WHATSAPP_TOKEN not configured)'
-          : '';
+        invoice.lastSendError = result.sent ? '' : 'Meta API did not return a message_id.';
         await invoice.save();
 
-        if (result.simulated) simulatedCount += 1;
-        else sentCount += 1;
+        if (result.sent) sentCount += 1;
+        else failedCount += 1;
       } catch (err) {
         failedCount += 1;
         invoice.whatsappSendStatus = 'Failed';
         invoice.lastSentAt = new Date();
-        invoice.lastSendError = err.message;
+        invoice.lastSendError = err.metaError?.message || err.message;
         await invoice.save();
       }
     }
 
     return res.json({
-      message: `Batch complete: ${sentCount} sent, ${simulatedCount} simulated, ${failedCount} failed, ${skippedCount} skipped.`,
+      message: `Batch complete: ${sentCount} sent, ${failedCount} failed, ${skippedCount} skipped.`,
       sentCount,
-      simulatedCount,
       failedCount,
       skippedCount,
     });

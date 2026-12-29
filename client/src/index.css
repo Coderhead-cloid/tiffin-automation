@@ -2,6 +2,26 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  /* Primary — Brand / Main Actions (Saffron Orange) */
+  --color-primary: #ea580c;
+  --color-primary-hover: #c2410c;
+  --color-primary-soft: #fff7ed;
+  --color-primary-foreground: #ffffff;
+
+  /* Secondary — Neutral / Surfaces / Secondary Actions (Warm Stone) */
+  --color-secondary: #1c1917;
+  --color-secondary-hover: #292524;
+  --color-secondary-soft: #f5f5f4;
+  --color-secondary-foreground: #ffffff;
+
+  /* Ternary — Success / Accent / Highlights (Emerald) */
+  --color-ternary: #059669;
+  --color-ternary-hover: #047857;
+  --color-ternary-soft: #ecfdf5;
+  --color-ternary-foreground: #ffffff;
+}
+
 @layer base {
   html,
   body {
@@ -14,10 +34,23 @@
     @apply bg-white border border-stone-200/80 rounded-2xl shadow-sm;
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500/40 disabled:cursor-not-allowed disabled:opacity-60;
+    background-color: var(--color-primary);
+    color: var(--color-primary-foreground);
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-sm transition focus:outline-none focus:ring-2 focus:ring-brand-500/40 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background-color: var(--color-primary-hover);
   }
   .btn-secondary {
     @apply inline-flex items-center justify-center gap-2 rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm font-medium text-stone-700 transition hover:bg-stone-50 focus:outline-none focus:ring-2 focus:ring-stone-300/60 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-ternary {
+    background-color: var(--color-ternary);
+    color: var(--color-ternary-foreground);
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-sm transition focus:outline-none focus:ring-2 focus:ring-emerald-500/40 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-ternary:hover:not(:disabled) {
+    background-color: var(--color-ternary-hover);
   }
   .input-field {
     @apply w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 transition focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20;

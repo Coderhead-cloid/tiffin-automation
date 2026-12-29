@@ -1,12 +1,14 @@
 const fs = require('fs');
 const path = require('path');
+const axios = require('axios');
+const FormData = require('form-data');
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
-const GRAPH_API_VERSION = process.env.WHATSAPP_API_VERSION || 'v20.0';
+const GRAPH_API_VERSION = 'v20.0';
 
 function getConfig() {
   const token = (process.env.WHATSAPP_TOKEN || '').trim();
@@ -18,73 +20,33 @@ function getConfig() {
   };
 }
 
-function normalizePhone(number) {
-  return String(number || '').replace(/\D/g, '');
-}
-
-function buildWaMeLink(whatsappNumber, messageText) {
-  const digits = normalizePhone(whatsappNumber);
-  if (!digits) return '';
-  return `https://wa.me/${digits}?text=${encodeURIComponent(messageText)}`;
-}
-
-async function uploadMediaToWhatsApp(localFilePath, mimeType = 'image/png') {
-  const { token, phoneNumberId } = getConfig();
-  const url = `https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/media`;
-
-  const fileBuffer = fs.readFileSync(localFilePath);
-  const fileName = path.basename(localFilePath);
-
-  const formData = new FormData();
-  formData.append('messaging_product', 'whatsapp');
-  formData.append('type', mimeType);
-  formData.append('file', new Blob([fileBuffer], { type: mimeType }), fileName);
-
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-    body: formData,
-  });
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || !data?.id) {
-    const errMsg = data?.error?.message || `WhatsApp Media Upload error (${response.status})`;
-    const error = new Error(errMsg);
-    error.statusCode = response.status;
-    error.details = data;
-    throw error;
+function assertConfigured() {
+  const cfg = getConfig();
+  if (!cfg.isConfigured) {
+    const missing = [];
+    if (!cfg.token) missing.push('WHATSAPP_TOKEN');
+    if (!cfg.phoneNumberId) missing.push('WHATSAPP_PHONE_NUMBER_ID');
+    const err = new Error(`Missing required environment variable(s): ${missing.join(', ')}`);
+    err.statusCode = 503;
+    err.code = 'WHATSAPP_NOT_CONFIGURED';
+    throw err;
   }
-
-  return data.id;
+  return cfg;
 }
 
-async function callWhatsAppCloudApi(payload) {
-  const { token, phoneNumberId } = getConfig();
-  const url = `https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/messages`;
-
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      messaging_product: 'whatsapp',
-      ...payload,
-    }),
-  });
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const errMsg = data?.error?.message || `WhatsApp API error (${response.status})`;
-    const error = new Error(errMsg);
-    error.statusCode = response.status;
-    error.details = data;
-    throw error;
+/**
+ * Formats any phone number as digits-only with country code: 91XXXXXXXXXX.
+ * Strips +, spaces, dashes, brackets. Prepends 91 if a 10-digit Indian mobile number is given.
+ */
+function formatWhatsAppNumber(number) {
+  let digits = String(number || '').replace(/\D/g, '');
+  if (digits.startsWith('0') && digits.length === 11) {
+    digits = digits.slice(1);
   }
-  return data;
+  if (digits.length === 10) {
+    digits = `91${digits}`;
+  }
+  return digits;
 }
 
 function resolveLocalPath(pathOrUrl) {
@@ -107,61 +69,165 @@ function resolveLocalPath(pathOrUrl) {
   return null;
 }
 
+function extractMetaError(axiosErr) {
+  const metaErr = axiosErr?.response?.data?.error;
+  return {
+    httpStatus: axiosErr?.response?.status || 500,
+    code: metaErr?.code || axiosErr?.code || 'WHATSAPP_API_ERROR',
+    type: metaErr?.type || 'APIError',
+    message: metaErr?.message || axiosErr?.message || 'Unknown Meta WhatsApp API error',
+    error_subcode: metaErr?.error_subcode,
+    fbtrace_id: metaErr?.fbtrace_id,
+    raw: axiosErr?.response?.data || null,
+  };
+}
+
 /**
- * Dual-mode monthly bill sender.
- * Uploads the generated Bill Card PNG to Meta Cloud API Media endpoint to get media_id
- * and sends an image message with the concise caption.
- * Falls back cleanly to simulated send + wa.me link when WHATSAPP_TOKEN is not configured.
+ * Uploads a local PNG image to Meta WhatsApp Cloud API Media endpoint using form-data + axios.
+ * Returns { mediaId, metaResponse }.
  */
-async function sendMonthlyBill(customer, invoice, billCardImageUrl, _options = {}) {
-  const to = normalizePhone(customer?.whatsappNumber);
-  const monthLabel = `${MONTH_NAMES[(invoice.month || 1) - 1]} ${invoice.year}`;
-  const amountStr = Number(invoice.totalAmount || 0).toLocaleString('en-IN');
+async function uploadMediaToWhatsApp(localFilePath, mimeType = 'image/png') {
+  const { token, phoneNumberId } = assertConfigured();
+  const url = `https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/media`;
 
-  const caption = `Hello ${customer?.name || 'Customer'}, your tiffin bill for ${monthLabel} is ₹${amountStr}. Please scan the QR code in the card above to pay. Thank you!`;
-  const waMeLink = buildWaMeLink(customer?.whatsappNumber, caption);
-  const { isConfigured } = getConfig();
+  const form = new FormData();
+  form.append('messaging_product', 'whatsapp');
+  form.append('type', mimeType);
+  form.append('file', fs.createReadStream(localFilePath), {
+    filename: path.basename(localFilePath),
+    contentType: mimeType,
+  });
 
-  if (!isConfigured) {
-    return {
-      sent: false,
-      simulated: true,
-      mode: 'fallback',
-      to,
-      messageText: caption,
-      waMeLink,
-      billCardImageUrl: billCardImageUrl || '',
-      reason: 'WHATSAPP_TOKEN or WHATSAPP_PHONE_NUMBER_ID is not configured in server/.env',
-    };
+  try {
+    const response = await axios.post(url, form, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...form.getHeaders(),
+      },
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+      timeout: 20000,
+    });
+
+    console.log('[WhatsApp Media Upload OK]', JSON.stringify(response.data));
+    if (!response.data?.id) {
+      throw new Error('Meta Media API did not return a media_id.');
+    }
+    return { mediaId: response.data.id, metaResponse: response.data };
+  } catch (err) {
+    const parsed = extractMetaError(err);
+    console.error('[WhatsApp Media Upload FAILED]', JSON.stringify(parsed));
+    const error = new Error(parsed.message);
+    error.statusCode = parsed.httpStatus;
+    error.metaError = parsed;
+    throw error;
+  }
+}
+
+async function sendMetaMessage(payload) {
+  const { token, phoneNumberId } = assertConfigured();
+  const url = `https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/messages`;
+
+  try {
+    const response = await axios.post(
+      url,
+      {
+        messaging_product: 'whatsapp',
+        ...payload,
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        timeout: 20000,
+      }
+    );
+
+    console.log('[WhatsApp Send OK]', JSON.stringify(response.data));
+    return response.data;
+  } catch (err) {
+    const parsed = extractMetaError(err);
+    console.error('[WhatsApp Send FAILED]', JSON.stringify(parsed));
+    const error = new Error(parsed.message);
+    error.statusCode = parsed.httpStatus;
+    error.metaError = parsed;
+    throw error;
+  }
+}
+
+/**
+ * True background auto-send via Meta WhatsApp Cloud API (v20.0).
+ * 1) Uploads the generated PNG bill/QR image via /media to obtain media_id.
+ * 2) Sends type: "image" message with caption to 91XXXXXXXXXX.
+ * 3) If image upload fails, falls back to plain text with exact amount + UPI link.
+ * NEVER returns fake success when WHATSAPP_TOKEN / WHATSAPP_PHONE_NUMBER_ID is missing or invalid.
+ */
+async function sendMonthlyBill(customer, invoice, billCardImagePath, options = {}) {
+  assertConfigured();
+
+  const to = formatWhatsAppNumber(customer?.whatsappNumber);
+  if (!to || to.length < 11) {
+    const err = new Error(`Invalid WhatsApp phone number: "${customer?.whatsappNumber || ''}"`);
+    err.statusCode = 400;
+    err.code = 'INVALID_PHONE_NUMBER';
+    throw err;
   }
 
-  const localPath = resolveLocalPath(billCardImageUrl);
-  const isPublicUrl = typeof billCardImageUrl === 'string' && /^https?:\/\//i.test(billCardImageUrl);
+  const monthLabel = `${MONTH_NAMES[(invoice.month || 1) - 1]} ${invoice.year}`;
+  const restaurantName = options.restaurantName || 'TiffinDesk Kitchen';
+  const amountStr = Number(invoice.totalAmount || 0).toLocaleString('en-IN');
+
+  const captionLines = [
+    `Hello ${customer?.name || 'Customer'},`,
+    `Your tiffin bill from *${restaurantName}* for *${monthLabel}* is *₹${amountStr}*.`,
+    `Delivered: ${invoice.totalDelivered ?? 0} | Skipped: ${invoice.totalSkipped ?? 0} | Extras: ₹${Number(invoice.extraCharges || 0).toLocaleString('en-IN')}`,
+  ];
+  if (options.upiId) captionLines.push(`UPI ID: ${options.upiId}`);
+  if (options.upiString) captionLines.push(`Pay via UPI: ${options.upiString}`);
+  captionLines.push('Please scan the QR code to pay. Thank you!');
+
+  const caption = captionLines.join('\n');
+  const localPath = resolveLocalPath(billCardImagePath);
 
   let mediaId = null;
-  let apiResponse;
+  let imageUploadError = null;
+  let mode = 'image';
+  let metaResponse;
 
   if (localPath) {
-    mediaId = await uploadMediaToWhatsApp(localPath, 'image/png');
-    apiResponse = await callWhatsAppCloudApi({
-      to,
-      type: 'image',
-      image: {
-        id: mediaId,
-        caption,
-      },
-    });
-  } else if (isPublicUrl) {
-    apiResponse = await callWhatsAppCloudApi({
-      to,
-      type: 'image',
-      image: {
-        link: billCardImageUrl,
-        caption,
-      },
-    });
+    try {
+      const upload = await uploadMediaToWhatsApp(localPath, 'image/png');
+      mediaId = upload.mediaId;
+
+      metaResponse = await sendMetaMessage({
+        to,
+        type: 'image',
+        image: {
+          id: mediaId,
+          caption,
+        },
+      });
+    } catch (uploadErr) {
+      imageUploadError = uploadErr.metaError || { message: uploadErr.message };
+      console.warn(
+        '[WhatsApp] Image upload/send failed, attempting plain text fallback:',
+        imageUploadError.message
+      );
+      mode = 'text-fallback';
+      metaResponse = await sendMetaMessage({
+        to,
+        type: 'text',
+        text: {
+          preview_url: false,
+          body: caption,
+        },
+      });
+    }
   } else {
-    apiResponse = await callWhatsAppCloudApi({
+    imageUploadError = { message: 'Bill image file not found on server; sent plain text instead.' };
+    mode = 'text-fallback';
+    metaResponse = await sendMetaMessage({
       to,
       type: 'text',
       text: {
@@ -171,87 +237,72 @@ async function sendMonthlyBill(customer, invoice, billCardImageUrl, _options = {
     });
   }
 
+  const messageId = metaResponse?.messages?.[0]?.id || null;
   return {
-    sent: true,
-    simulated: false,
-    mode: 'cloud-api',
+    sent: Boolean(messageId),
+    mode,
     to,
     mediaId,
-    messageText: caption,
-    waMeLink,
-    billCardImageUrl: billCardImageUrl || '',
-    apiResponse,
+    messageId,
+    imageUploadError,
+    metaResponse,
   };
 }
 
 /**
- * Sends a payment confirmation message with the paid invoice PDF URL.
+ * Sends a payment confirmation message via Meta WhatsApp Cloud API.
  */
 async function sendPaymentReceipt(customer, invoice, pdfUrl, options = {}) {
-  const to = normalizePhone(customer?.whatsappNumber);
+  assertConfigured();
+
+  const to = formatWhatsAppNumber(customer?.whatsappNumber);
+  if (!to || to.length < 11) {
+    const err = new Error(`Invalid WhatsApp phone number: "${customer?.whatsappNumber || ''}"`);
+    err.statusCode = 400;
+    throw err;
+  }
+
   const monthLabel = `${MONTH_NAMES[(invoice.month || 1) - 1]} ${invoice.year}`;
   const restaurantName = options.restaurantName || 'TiffinDesk Kitchen';
   const amountStr = Number(invoice.totalAmount || 0).toLocaleString('en-IN');
 
-  const messageText = [
+  const body = [
     `Hello ${customer?.name || 'Customer'},`,
     `Payment received! Thank you for paying *₹${amountStr}* for your *${monthLabel}* tiffin bill at *${restaurantName}*.`,
-    pdfUrl ? `Download your paid receipt: ${pdfUrl}` : '',
-    '',
-    'Status: *PAID* ✅',
+    pdfUrl ? `Receipt: ${pdfUrl}` : '',
+    'Status: *PAID*',
   ]
     .filter(Boolean)
     .join('\n');
 
-  const waMeLink = buildWaMeLink(customer?.whatsappNumber, messageText);
-  const { isConfigured } = getConfig();
+  const isPublicPdf = typeof pdfUrl === 'string' && /^https?:\/\//i.test(pdfUrl) && !pdfUrl.includes('localhost');
 
-  if (!isConfigured) {
-    return {
-      sent: false,
-      simulated: true,
-      mode: 'fallback',
-      to,
-      messageText,
-      waMeLink,
-      pdfUrl,
-      reason: 'WHATSAPP_TOKEN or WHATSAPP_PHONE_NUMBER_ID is not configured in server/.env',
-    };
-  }
+  const metaResponse = isPublicPdf
+    ? await sendMetaMessage({
+        to,
+        type: 'document',
+        document: {
+          link: pdfUrl,
+          filename: `TiffinReceipt-${invoice.year}-${String(invoice.month).padStart(2, '0')}.pdf`,
+          caption: body,
+        },
+      })
+    : await sendMetaMessage({
+        to,
+        type: 'text',
+        text: {
+          preview_url: false,
+          body,
+        },
+      });
 
-  const isPublicPdf = typeof pdfUrl === 'string' && /^https?:\/\//i.test(pdfUrl);
-  let apiResponse;
-
-  if (isPublicPdf) {
-    apiResponse = await callWhatsAppCloudApi({
-      to,
-      type: 'document',
-      document: {
-        link: pdfUrl,
-        filename: `TiffinReceipt-${invoice.year}-${String(invoice.month).padStart(2, '0')}.pdf`,
-        caption: messageText,
-      },
-    });
-  } else {
-    apiResponse = await callWhatsAppCloudApi({
-      to,
-      type: 'text',
-      text: {
-        preview_url: false,
-        body: messageText,
-      },
-    });
-  }
-
+  const messageId = metaResponse?.messages?.[0]?.id || null;
   return {
-    sent: true,
-    simulated: false,
-    mode: 'cloud-api',
+    sent: Boolean(messageId),
+    mode: isPublicPdf ? 'document' : 'text',
     to,
-    messageText,
-    waMeLink,
-    pdfUrl,
-    apiResponse,
+    messageId,
+    metaResponse,
   };
 }
 
@@ -259,6 +310,9 @@ module.exports = {
   sendMonthlyBill,
   sendPaymentReceipt,
   uploadMediaToWhatsApp,
-  buildWaMeLink,
+  sendMetaMessage,
+  formatWhatsAppNumber,
+  extractMetaError,
   getConfig,
+  assertConfigured,
 };

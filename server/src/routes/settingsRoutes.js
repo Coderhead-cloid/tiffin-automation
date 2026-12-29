@@ -67,4 +67,93 @@ router.put('/', async (req, res, next) => {
   }
 });
 
+// POST /api/settings/test-whatsapp — true background Meta Cloud API test to a single phone number
+router.post('/test-whatsapp', async (req, res) => {
+  const testPhone = String(req.body?.testPhone || '').trim();
+  if (!testPhone) {
+    return res.status(400).json({
+      ok: false,
+      message: 'Please enter a Test Phone Number (e.g. 9876543210 or 919876543210).',
+    });
+  }
+
+  const { sendMonthlyBill, formatWhatsAppNumber } = require('../../services/whatsappService');
+  const { buildUpiIntentString } = require('../utils/upiQr');
+  const settings = await RestaurantSettings.getSingleton();
+
+  const now = new Date();
+  const sampleInvoice = {
+    _id: '000000000000000000000001',
+    month: now.getUTCMonth() + 1,
+    year: now.getUTCFullYear(),
+    totalDelivered: 22,
+    totalSkipped: 3,
+    extraCharges: 120,
+    totalAmount: 2760,
+    paymentStatus: 'Pending',
+  };
+  const sampleCustomer = {
+    name: 'Test Recipient',
+    whatsappNumber: formatWhatsAppNumber(testPhone),
+    planType: 'Both',
+    pricePerTiffin: 120,
+  };
+
+  const upiString = buildUpiIntentString({
+    upiId: settings.upiId || 'test@upi',
+    restaurantName: settings.restaurantName || 'TiffinDesk Kitchen',
+    amount: sampleInvoice.totalAmount,
+  });
+
+  // Silently generate PNG bill/QR image on backend
+  let cardFullPath = '';
+  let imageGenError = null;
+  try {
+    const { generateBillCardImage } = require('../../services/billCardGenerator');
+    const card = await generateBillCardImage(sampleInvoice, sampleCustomer, settings);
+    cardFullPath = card.fullPath;
+  } catch (err) {
+    imageGenError = err.message;
+    console.warn('[TestWhatsApp] Silent PNG gen failed:', err.message);
+  }
+
+  try {
+    const result = await sendMonthlyBill(sampleCustomer, sampleInvoice, cardFullPath, {
+      restaurantName: settings.restaurantName || 'TiffinDesk Kitchen',
+      upiId: settings.upiId,
+      upiString,
+    });
+
+    console.log('[TestWhatsApp] RESULT:', JSON.stringify(result));
+    return res.status(200).json({
+      ok: true,
+      message:
+        result.mode === 'image'
+          ? `WhatsApp bill image sent! message_id: ${result.messageId}`
+          : `Sent as plain text fallback (image upload failed). message_id: ${result.messageId}`,
+      to: result.to,
+      mode: result.mode,
+      mediaId: result.mediaId,
+      messageId: result.messageId,
+      imageGenError,
+      imageUploadError: result.imageUploadError,
+      metaResponse: result.metaResponse,
+    });
+  } catch (err) {
+    const status = err.statusCode && err.statusCode >= 400 ? err.statusCode : 500;
+    const errorPayload = err.metaError || {
+      code: err.code || 'WHATSAPP_SEND_ERROR',
+      message: err.message,
+    };
+    console.error('[TestWhatsApp] ERROR:', JSON.stringify(errorPayload));
+    return res.status(status).json({
+      ok: false,
+      message: errorPayload.message,
+      to: sampleCustomer.whatsappNumber,
+      error: errorPayload,
+      imageGenError,
+    });
+  }
+});
+
 module.exports = router;

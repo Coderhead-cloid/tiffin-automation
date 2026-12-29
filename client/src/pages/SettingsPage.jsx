@@ -32,6 +32,11 @@ export default function SettingsPage() {
   const [settingsMsg, setSettingsMsg] = useState('');
   const [settingsErr, setSettingsErr] = useState('');
 
+  // Test Auto-Send WhatsApp state
+  const [testPhone, setTestPhone] = useState('');
+  const [testingWa, setTestingWa] = useState(false);
+  const [testWaResult, setTestWaResult] = useState(null);
+
   // Test Auto-Billing state
   const [testingJob, setTestingJob] = useState(false);
   const [testResult, setTestResult] = useState(null);
@@ -145,6 +150,28 @@ export default function SettingsPage() {
       setSettingsErr(err.response?.data?.message || 'Could not save restaurant settings.');
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const handleTestWhatsApp = async () => {
+    if (!testPhone.trim()) {
+      setSettingsErr('Please enter a Test Phone Number (e.g. 9876543210).');
+      return;
+    }
+
+    setTestingWa(true);
+    setSettingsErr('');
+    setTestWaResult(null);
+    try {
+      const res = await api.post('/settings/test-whatsapp', { testPhone: testPhone.trim() });
+      setTestWaResult({ ok: true, data: res.data });
+    } catch (err) {
+      setTestWaResult({
+        ok: false,
+        data: err.response?.data || { message: err.message },
+      });
+    } finally {
+      setTestingWa(false);
     }
   };
 
@@ -303,6 +330,52 @@ export default function SettingsPage() {
                     className="input-field w-32 py-1.5 text-sm"
                   />
                 </div>
+              </div>
+
+              <div className="border-t border-stone-200 pt-3 space-y-2.5">
+                <label className="block text-xs font-semibold text-stone-700">
+                  Test Auto-Send (Single Number — Won&apos;t Spam Customers)
+                </label>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    type="tel"
+                    value={testPhone}
+                    onChange={(e) => setTestPhone(e.target.value)}
+                    placeholder="919876543210 or 9876543210"
+                    className="input-field flex-1 py-2 text-sm"
+                  />
+                  <button
+                    type="button"
+                    disabled={testingWa}
+                    onClick={handleTestWhatsApp}
+                    className="btn-ternary shrink-0 py-2 text-xs"
+                  >
+                    {testingWa ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5" />
+                    )}
+                    <span>{testingWa ? 'Sending...' : 'Test Auto-Send'}</span>
+                  </button>
+                </div>
+
+                {testWaResult && (
+                  <div
+                    className={`rounded-xl border p-3 text-xs space-y-1.5 ${
+                      testWaResult.ok
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                        : 'border-red-200 bg-red-50 text-red-900'
+                    }`}
+                  >
+                    <p className="font-semibold">
+                      {testWaResult.ok ? 'Meta API Success' : 'Meta API Error'}:{' '}
+                      {testWaResult.data?.message}
+                    </p>
+                    <pre className="max-h-48 overflow-auto rounded-lg bg-white/80 p-2 text-[11px] text-stone-800">
+                      {JSON.stringify(testWaResult.data, null, 2)}
+                    </pre>
+                  </div>
+                )}
               </div>
 
               <p className="text-xs text-stone-500">

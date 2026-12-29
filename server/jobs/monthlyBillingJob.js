@@ -5,12 +5,10 @@ const RestaurantSettings = require('../src/models/RestaurantSettings');
 const { computeMonthlyBilling } = require('../src/routes/billingRoutes');
 const { generateBillCardImage } = require('../services/billCardGenerator');
 const { sendMonthlyBill } = require('../services/whatsappService');
+const { buildUpiIntentString } = require('../src/utils/upiQr');
 
 let activeCronTask = null;
 
-/**
- * Returns IST year/month/day parts for any JS Date.
- */
 function getISTParts(date = new Date()) {
   const formatter = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata',
@@ -22,13 +20,8 @@ function getISTParts(date = new Date()) {
   return { year, month, day };
 }
 
-/**
- * Checks whether the given Date is the actual last day of its month in IST.
- * Handles 28, 29 (leap years), 30, and 31-day months accurately.
- */
 function isLastDayOfMonthIST(date = new Date()) {
   const { year, month, day } = getISTParts(date);
-  // Day 0 of next month gives the last day of the current month
   const lastDayOfMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
   return day === lastDayOfMonth;
 }
@@ -44,11 +37,11 @@ function parseSendTime(timeStr = '20:00') {
 }
 
 /**
- * Runs the full month-end auto-billing flow:
- * 1) Calculates & saves/updates invoices for all active customers
- * 2) Generates branded 800x1100 Bill Card PNG with embedded UPI QR code
- * 3) Sends each Bill Card via WhatsApp (real or simulated fallback)
- * 4) Logs whatsappSendStatus, lastSentAt, and lastSendError on each Invoice
+ * Full month-end auto-billing flow:
+ * 1) Calculates & persists invoices for all active customers
+ * 2) Silently generates bill/QR PNG image for each invoice (never shown in UI)
+ * 3) Directly invokes Meta WhatsApp Cloud API in the background
+ * 4) Only marks 'Sent' when Meta returns a real message_id; otherwise logs 'Failed' with exact error
  */
 async function runMonthlyBillingJob({ month, year, force = false } = {}) {
   const settings = await RestaurantSettings.getSingleton();
@@ -70,7 +63,6 @@ async function runMonthlyBillingJob({ month, year, force = false } = {}) {
     `[MonthlyBillingJob] Starting month-end billing for ${targetMonth}/${targetYear} (force=${force})...`
   );
 
-  // Step 1: Calculate & persist invoices for all active customers
   const billingResult = await computeMonthlyBilling(targetMonth, targetYear, {
     persistInvoices: true,
   });
@@ -81,7 +73,6 @@ async function runMonthlyBillingJob({ month, year, force = false } = {}) {
     totalInvoices: billingResult.report.length,
     cardsGenerated: 0,
     sentCount: 0,
-    simulatedCount: 0,
     failedCount: 0,
     skippedZeroAmount: 0,
     details: [],
@@ -97,11 +88,17 @@ async function runMonthlyBillingJob({ month, year, force = false } = {}) {
       ]);
       if (!invoice || !customer) continue;
 
-      // Step 2: Generate Bill Card PNG with dynamic UPI QR
-      const card = await generateBillCardImage(invoice, customer, settings);
-      invoice.billCardImageUrl = card.relativePath;
-      if (card.upiQrDataUrl) invoice.upiQrDataUrl = card.upiQrDataUrl;
-      stats.cardsGenerated += 1;
+      // Silently generate bill/QR PNG on backend for WhatsApp attachment
+      let cardPath = '';
+      try {
+        const card = await generateBillCardImage(invoice, customer, settings);
+        invoice.billCardImageUrl = card.relativePath;
+        if (card.upiQrDataUrl) invoice.upiQrDataUrl = card.upiQrDataUrl;
+        cardPath = card.fullPath;
+        stats.cardsGenerated += 1;
+      } catch (cardErr) {
+        console.warn('[MonthlyBillingJob] Silent image gen failed:', cardErr.message);
+      }
 
       if ((invoice.totalAmount || 0) <= 0) {
         await invoice.save();
@@ -114,47 +111,58 @@ async function runMonthlyBillingJob({ month, year, force = false } = {}) {
         continue;
       }
 
-      // Step 3: Send Bill Card PNG on WhatsApp
-      const waResult = await sendMonthlyBill(customer, invoice, card.relativePath, {
+      const upiString = buildUpiIntentString({
+        upiId: settings.upiId,
         restaurantName: settings.restaurantName,
+        amount: invoice.totalAmount,
       });
 
-      // Step 4: Log send status & timestamp on Invoice
-      invoice.whatsappSendStatus = 'Sent';
+      const waResult = await sendMonthlyBill(customer, invoice, cardPath, {
+        restaurantName: settings.restaurantName,
+        upiId: settings.upiId,
+        upiString,
+      });
+
+      invoice.whatsappSendStatus = waResult.sent ? 'Sent' : 'Failed';
       invoice.lastSentAt = new Date();
-      invoice.lastSendError = waResult.simulated
-        ? 'Simulated (WHATSAPP_TOKEN not configured)'
-        : '';
+      invoice.lastSendError = waResult.sent
+        ? ''
+        : 'Meta API did not return a message_id.';
       await invoice.save();
 
-      if (waResult.simulated) stats.simulatedCount += 1;
-      else stats.sentCount += 1;
+      if (waResult.sent) stats.sentCount += 1;
+      else stats.failedCount += 1;
 
       stats.details.push({
         customerName: customer.name,
         invoiceId: invoice._id,
-        status: 'Sent',
+        to: waResult.to,
+        status: invoice.whatsappSendStatus,
         mode: waResult.mode,
+        messageId: waResult.messageId,
+        metaResponse: waResult.metaResponse,
+        imageUploadError: waResult.imageUploadError || null,
       });
     } catch (err) {
       stats.failedCount += 1;
+      const errDetail = err.metaError || { message: err.message, code: err.code };
       await Invoice.findByIdAndUpdate(row.invoiceId, {
         whatsappSendStatus: 'Failed',
         lastSentAt: new Date(),
-        lastSendError: err.message,
+        lastSendError: errDetail.message,
       }).catch(() => {});
 
       stats.details.push({
         customerName: row.customerName,
         invoiceId: row.invoiceId,
         status: 'Failed',
-        error: err.message,
+        error: errDetail,
       });
     }
   }
 
   console.log(
-    `[MonthlyBillingJob] Done: ${stats.cardsGenerated} cards, ${stats.sentCount} sent, ${stats.simulatedCount} simulated, ${stats.failedCount} failed.`
+    `[MonthlyBillingJob] Done: ${stats.cardsGenerated} images, ${stats.sentCount} sent, ${stats.failedCount} failed.`
   );
 
   return { skipped: false, ...stats };
