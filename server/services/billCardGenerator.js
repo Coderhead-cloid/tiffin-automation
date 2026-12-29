@@ -13,19 +13,51 @@ const BILL_CARDS_DIR = process.env.VERCEL
   ? path.join('/tmp', 'bill-cards')
   : path.join(__dirname, '..', 'uploads', 'bill-cards');
 
+const FONTS_DIR = path.join(__dirname, '..', 'assets', 'fonts');
+
+let cachedFonts = null;
+
+function loadFontFile(filePath) {
+  const opentype = require('opentype.js');
+  const buf = fs.readFileSync(filePath);
+  const arrayBuffer = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+  return opentype.parse(arrayBuffer);
+}
+
+function getFonts() {
+  if (cachedFonts) return cachedFonts;
+  cachedFonts = {
+    regular: loadFontFile(path.join(FONTS_DIR, 'Roboto-Regular.ttf')),
+    bold: loadFontFile(path.join(FONTS_DIR, 'Roboto-Bold.ttf')),
+  };
+  return cachedFonts;
+}
+
+/**
+ * Converts text into a pure SVG <path> element using bundled Roboto TTF fonts.
+ * Guarantees crisp rendering on Vercel/Linux serverless containers with zero system fonts.
+ */
+function textPath(text, x, y, { size = 16, fill = '#1c1917', bold = false, align = 'left' } = {}) {
+  const safe = String(text ?? '').trim();
+  if (!safe) return '';
+
+  const fonts = getFonts();
+  const font = bold ? fonts.bold : fonts.regular;
+  const width = font.getAdvanceWidth(safe, size);
+
+  let startX = x;
+  if (align === 'center') startX = x - width / 2;
+  else if (align === 'right') startX = x - width;
+
+  const pathObj = font.getPath(safe, startX, y, size);
+  const d = pathObj.toPathData(2);
+  return `<path d="${d}" fill="${fill}" />`;
+}
+
 function ensureBillCardsDir() {
   if (!fs.existsSync(BILL_CARDS_DIR)) {
     fs.mkdirSync(BILL_CARDS_DIR, { recursive: true });
   }
-}
-
-function escapeXml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
 }
 
 function truncateText(str, maxLen = 58) {
@@ -34,7 +66,6 @@ function truncateText(str, maxLen = 58) {
   return `${s.slice(0, maxLen - 3)}...`;
 }
 
-// Use "Rs." for guaranteed crisp rendering on Linux/Vercel SVG fonts (librsvg)
 function formatRs(value) {
   return `Rs. ${Number(value || 0).toLocaleString('en-IN', {
     minimumFractionDigits: 2,
@@ -146,27 +177,26 @@ async function computeLiveBillDetails(invoice, customer) {
 }
 
 function buildBillCardSvg(data) {
-  const safeRestaurant = escapeXml(data.restaurantName || 'TiffinDesk Kitchen');
-  const safeRestaurantAddr = escapeXml(truncateText(data.restaurantAddress, 62));
-  const safeContact = escapeXml(data.contactNumber || '');
-  const safeMonth = escapeXml(data.monthLabel);
-  const safeInvoiceCode = escapeXml(data.invoiceCode);
-  const safeIssueDate = escapeXml(data.issueDate);
-  const safePaidDate = escapeXml(data.paidDate || '');
-  const safeCustomer = escapeXml(truncateText(data.customerName || 'Customer', 32));
-  const safePhone = escapeXml(data.whatsappNumber || '');
-  const safeCustAddr = escapeXml(truncateText(data.customerAddress || '', 56));
-  const safePlan = escapeXml(
-    [data.planType, data.mealPreference].filter(Boolean).join(' • ')
-  );
-  const safeUpiId = escapeXml(data.upiId || 'Configure UPI ID in Settings');
-  const safeSkippedDates = escapeXml(truncateText(data.skippedDatesText, 68));
-  const safeExtrasSummary = escapeXml(truncateText(data.extrasSummaryText, 58));
+  const restaurantName = truncateText(data.restaurantName || 'TiffinDesk Kitchen', 34);
+  const restaurantAddr = truncateText(data.restaurantAddress || 'Monthly Tiffin Subscription Invoice', 58);
+  const contactLine = data.contactNumber ? `Phone: ${data.contactNumber}` : '';
+  const monthLabel = data.monthLabel;
+  const invoiceCode = `#${data.invoiceCode}`;
+  const issueDate = `Issued: ${data.issueDate}`;
+  const paidSuffix = data.paidDate ? ` (${data.paidDate})` : '';
+  const customerName = truncateText(data.customerName || 'Customer', 30);
+  const phoneAndPlan = [data.whatsappNumber, data.planType, data.mealPreference]
+    .filter(Boolean)
+    .join('  |  ');
+  const customerAddr = truncateText(data.customerAddress || 'Delivery address on file', 54);
+  const upiId = truncateText(data.upiId || 'Configure UPI ID in Settings', 36);
+  const skippedDates = truncateText(data.skippedDatesText || 'None', 70);
+  const extrasSummary = truncateText(data.extrasSummaryText || 'None', 54);
   const mealBreakdown =
     data.lunchDelivered || data.dinnerDelivered
       ? ` (L: ${data.lunchDelivered}, D: ${data.dinnerDelivered})`
       : '';
-  const initials = escapeXml((data.restaurantName || 'TD').trim().slice(0, 2).toUpperCase());
+  const initials = (data.restaurantName || 'TD').trim().slice(0, 2).toUpperCase();
 
   const isPaid = Boolean(data.isPaid);
   const badgeFill = isPaid ? '#10b981' : '#f59e0b';
@@ -177,34 +207,34 @@ function buildBillCardSvg(data) {
       <rect x="52" y="838" width="696" height="196" rx="20" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="2" />
       <circle cx="400" cy="900" r="32" fill="#10b981" />
       <path d="M385 900 L396 911 L417 889" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none" />
-      <text x="400" y="962" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="700" fill="#065f46">Payment Received${safePaidDate ? ` (${safePaidDate})` : ''}</text>
-      <text x="400" y="996" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="16" fill="#047857">Thank you for your payment of ${escapeXml(formatRs(data.totalAmount))}</text>
+      ${textPath(`Payment Received${paidSuffix}`, 400, 966, { size: 24, bold: true, fill: '#065f46', align: 'center' })}
+      ${textPath(`Thank you for your payment of ${formatRs(data.totalAmount)}`, 400, 1000, { size: 16, fill: '#047857', align: 'center' })}
     `
     : data.qrDataUrl
     ? `
       <rect x="52" y="832" width="696" height="212" rx="20" fill="#fff7ed" stroke="#fed7aa" stroke-width="2" />
       <rect x="74" y="852" width="172" height="172" rx="14" fill="#ffffff" stroke="#fdba74" stroke-width="1.5" />
       <image href="${data.qrDataUrl}" x="84" y="862" width="152" height="152" />
-      <text x="272" y="892" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" fill="#7c2d12">Scan to Pay Exact Amount</text>
-      <text x="272" y="926" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#c2410c">${escapeXml(formatRs(data.totalAmount))}</text>
-      <text x="272" y="954" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#57534e">UPI ID: ${safeUpiId}</text>
+      ${textPath('Scan to Pay Exact Amount', 272, 892, { size: 22, bold: true, fill: '#7c2d12' })}
+      ${textPath(formatRs(data.totalAmount), 272, 926, { size: 20, bold: true, fill: '#c2410c' })}
+      ${textPath(`UPI ID: ${upiId}`, 272, 954, { size: 15, fill: '#57534e' })}
 
       <rect x="272" y="974" width="76" height="28" rx="14" fill="#ffffff" stroke="#e7e5e4" />
-      <text x="310" y="993" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#292524">GPay</text>
+      ${textPath('GPay', 310, 993, { size: 13, bold: true, fill: '#292524', align: 'center' })}
 
       <rect x="358" y="974" width="96" height="28" rx="14" fill="#ffffff" stroke="#e7e5e4" />
-      <text x="406" y="993" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#5b21b6">PhonePe</text>
+      ${textPath('PhonePe', 406, 993, { size: 13, bold: true, fill: '#5b21b6', align: 'center' })}
 
       <rect x="464" y="974" width="80" height="28" rx="14" fill="#ffffff" stroke="#e7e5e4" />
-      <text x="504" y="993" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#0284c7">Paytm</text>
+      ${textPath('Paytm', 504, 993, { size: 13, bold: true, fill: '#0284c7', align: 'center' })}
 
       <rect x="554" y="974" width="70" height="28" rx="14" fill="#ffffff" stroke="#e7e5e4" />
-      <text x="589" y="993" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#047857">BHIM</text>
+      ${textPath('BHIM', 589, 993, { size: 13, bold: true, fill: '#047857', align: 'center' })}
     `
     : `
       <rect x="52" y="838" width="696" height="196" rx="20" fill="#f5f5f4" stroke="#e7e5e4" stroke-width="2" />
-      <text x="400" y="924" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#57534e">UPI QR Code Pending Setup</text>
-      <text x="400" y="958" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#78716c">Add your UPI ID in Settings to embed a scannable payment QR</text>
+      ${textPath('UPI QR Code Pending Setup', 400, 924, { size: 20, bold: true, fill: '#57534e', align: 'center' })}
+      ${textPath('Add your UPI ID in Settings to embed a scannable payment QR', 400, 958, { size: 15, fill: '#78716c', align: 'center' })}
     `;
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -227,80 +257,80 @@ function buildBillCardSvg(data) {
 
   <!-- Logo Circle -->
   <circle cx="88" cy="100" r="32" fill="#ffffff" fill-opacity="0.2" stroke="#ffffff" stroke-opacity="0.4" stroke-width="2" />
-  <text x="88" y="109" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="800" fill="#ffffff">${initials}</text>
+  ${textPath(initials, 88, 108, { size: 22, bold: true, fill: '#ffffff', align: 'center' })}
 
   <!-- Restaurant Details -->
-  <text x="138" y="88" font-family="Arial, Helvetica, sans-serif" font-size="28" font-weight="800" fill="#ffffff">${safeRestaurant}</text>
-  <text x="138" y="118" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#ffedd5">${safeRestaurantAddr || 'Monthly Tiffin Subscription Invoice'}</text>
-  <text x="138" y="142" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#ffedd5">${safeContact ? `Phone: ${safeContact}` : ''}</text>
+  ${textPath(restaurantName, 138, 88, { size: 26, bold: true, fill: '#ffffff' })}
+  ${textPath(restaurantAddr, 138, 118, { size: 14, fill: '#ffedd5' })}
+  ${textPath(contactLine, 138, 142, { size: 14, fill: '#ffedd5' })}
 
   <!-- Status Badge -->
   <rect x="614" y="58" width="128" height="36" rx="18" fill="${badgeFill}" />
-  <text x="678" y="82" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="800" fill="#ffffff">${badgeText}</text>
-  <text x="742" y="118" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#ffffff">${safeMonth}</text>
-  <text x="742" y="140" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#ffedd5">Issued: ${safeIssueDate}</text>
+  ${textPath(badgeText, 678, 81, { size: 15, bold: true, fill: '#ffffff', align: 'center' })}
+  ${textPath(monthLabel, 742, 118, { size: 14, bold: true, fill: '#ffffff', align: 'right' })}
+  ${textPath(issueDate, 742, 140, { size: 12, fill: '#ffedd5', align: 'right' })}
 
   <!-- Customer & Invoice Info -->
   <rect x="52" y="212" width="696" height="140" rx="16" fill="#f5f5f4" />
-  <text x="76" y="242" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#78716c" letter-spacing="1.2">BILLED TO</text>
-  <text x="76" y="274" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700" fill="#1c1917">${safeCustomer}</text>
-  <text x="76" y="302" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#44403c">${safePhone}${safePlan ? `   |   ${safePlan}` : ''}</text>
-  <text x="76" y="328" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="#78716c">${safeCustAddr || 'Delivery address on file'}</text>
+  ${textPath('BILLED TO', 76, 242, { size: 12, bold: true, fill: '#78716c' })}
+  ${textPath(customerName, 76, 274, { size: 24, bold: true, fill: '#1c1917' })}
+  ${textPath(phoneAndPlan, 76, 302, { size: 14.5, fill: '#44403c' })}
+  ${textPath(customerAddr, 76, 328, { size: 13.5, fill: '#78716c' })}
 
-  <text x="724" y="242" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="#78716c" letter-spacing="1.2">INVOICE DETAILS</text>
-  <text x="724" y="274" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" fill="#1c1917">#${safeInvoiceCode}</text>
-  <text x="724" y="302" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#57534e">${safeMonth}</text>
-  <text x="724" y="328" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="${isPaid ? '#047857' : '#b45309'}" font-weight="700">Status: ${badgeText}</text>
+  ${textPath('INVOICE DETAILS', 724, 242, { size: 12, bold: true, fill: '#78716c', align: 'right' })}
+  ${textPath(invoiceCode, 724, 274, { size: 19, bold: true, fill: '#1c1917', align: 'right' })}
+  ${textPath(monthLabel, 724, 302, { size: 14, fill: '#57534e', align: 'right' })}
+  ${textPath(`Status: ${badgeText}`, 724, 328, { size: 13, bold: true, fill: isPaid ? '#047857' : '#b45309', align: 'right' })}
 
   <!-- Billing Breakdown Table -->
-  <text x="52" y="392" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#78716c" letter-spacing="1.2">BILLING SUMMARY</text>
+  ${textPath('BILLING SUMMARY', 52, 392, { size: 13, bold: true, fill: '#78716c' })}
 
   <rect x="52" y="406" width="696" height="40" rx="10" fill="#292524" />
-  <text x="76" y="431" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#ffffff">DESCRIPTION</text>
-  <text x="490" y="431" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#ffffff">QTY</text>
-  <text x="724" y="431" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#ffffff">AMOUNT</text>
+  ${textPath('DESCRIPTION', 76, 431, { size: 13, bold: true, fill: '#ffffff' })}
+  ${textPath('QTY', 490, 431, { size: 13, bold: true, fill: '#ffffff', align: 'right' })}
+  ${textPath('AMOUNT', 724, 431, { size: 13, bold: true, fill: '#ffffff', align: 'right' })}
 
   <!-- Row 1: Delivered Tiffins -->
-  <text x="76" y="478" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="600" fill="#1c1917">Delivered Tiffins${escapeXml(mealBreakdown)}</text>
-  <text x="76" y="499" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#78716c">Rate: ${escapeXml(formatRs(data.pricePerTiffin))} per tiffin</text>
-  <text x="490" y="484" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#047857">${data.totalDelivered}</text>
-  <text x="724" y="484" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#1c1917">${escapeXml(formatRs(data.tiffinCharges))}</text>
+  ${textPath(`Delivered Tiffins${mealBreakdown}`, 76, 478, { size: 17, bold: true, fill: '#1c1917' })}
+  ${textPath(`Rate: ${formatRs(data.pricePerTiffin)} per tiffin`, 76, 499, { size: 13, fill: '#78716c' })}
+  ${textPath(String(data.totalDelivered), 490, 484, { size: 18, bold: true, fill: '#047857', align: 'right' })}
+  ${textPath(formatRs(data.tiffinCharges), 724, 484, { size: 18, bold: true, fill: '#1c1917', align: 'right' })}
   <line x1="52" y1="514" x2="748" y2="514" stroke="#e7e5e4" stroke-width="1.5" />
 
   <!-- Row 2: Skipped / Leave Meals -->
-  <text x="76" y="548" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="500" fill="#be123c">Skipped / Leave Meals (Excluded)</text>
-  <text x="490" y="548" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#be123c">${data.totalSkipped}</text>
-  <text x="724" y="548" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="600" fill="#78716c">Rs. 0.00</text>
+  ${textPath('Skipped / Leave Meals (Excluded)', 76, 548, { size: 17, fill: '#be123c' })}
+  ${textPath(String(data.totalSkipped), 490, 548, { size: 18, bold: true, fill: '#be123c', align: 'right' })}
+  ${textPath('Rs. 0.00', 724, 548, { size: 17, bold: true, fill: '#78716c', align: 'right' })}
   <line x1="52" y1="566" x2="748" y2="566" stroke="#e7e5e4" stroke-width="1.5" />
 
   <!-- Row 3: Extra Add-ons -->
-  <text x="76" y="600" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="500" fill="#1c1917">Extra Add-on Items</text>
-  <text x="76" y="620" font-family="Arial, Helvetica, sans-serif" font-size="12.5" fill="#78716c">${safeExtrasSummary}</text>
-  <text x="490" y="606" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="16" fill="#78716c">-</text>
-  <text x="724" y="606" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#c2410c">${escapeXml(formatRs(data.extraCharges))}</text>
+  ${textPath('Extra Add-on Items', 76, 600, { size: 17, fill: '#1c1917' })}
+  ${textPath(extrasSummary, 76, 620, { size: 12.5, fill: '#78716c' })}
+  ${textPath('-', 490, 606, { size: 16, fill: '#78716c', align: 'right' })}
+  ${textPath(formatRs(data.extraCharges), 724, 606, { size: 18, bold: true, fill: '#c2410c', align: 'right' })}
   <line x1="52" y1="636" x2="748" y2="636" stroke="#e7e5e4" stroke-width="1.5" />
 
   <!-- Skipped Dates Callout -->
   <rect x="52" y="654" width="696" height="62" rx="12" fill="${data.totalSkipped > 0 ? '#fff1f2' : '#f5f5f4'}" stroke="${data.totalSkipped > 0 ? '#fecdd3' : '#e7e5e4'}" stroke-width="1" />
-  <text x="74" y="679" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" fill="${data.totalSkipped > 0 ? '#9f1239' : '#57534e'}" letter-spacing="0.8">SKIPPED DATES (NOT CHARGED)</text>
-  <text x="74" y="702" font-family="Arial, Helvetica, sans-serif" font-size="13.5" fill="${data.totalSkipped > 0 ? '#881337' : '#78716c'}">${safeSkippedDates}</text>
+  ${textPath('SKIPPED DATES (NOT CHARGED)', 74, 679, { size: 12, bold: true, fill: data.totalSkipped > 0 ? '#9f1239' : '#57534e' })}
+  ${textPath(skippedDates, 74, 702, { size: 13.5, fill: data.totalSkipped > 0 ? '#881337' : '#78716c' })}
 
   <!-- Highlighted Total Payable Bar -->
   <rect x="52" y="736" width="696" height="74" rx="16" fill="#1c1917" />
-  <text x="80" y="782" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" fill="#e7e5e4" letter-spacing="1">TOTAL PAYABLE</text>
-  <text x="722" y="784" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="30" font-weight="800" fill="#fb923c">${escapeXml(formatRs(data.totalAmount))}</text>
+  ${textPath('TOTAL PAYABLE', 80, 781, { size: 19, bold: true, fill: '#e7e5e4' })}
+  ${textPath(formatRs(data.totalAmount), 722, 783, { size: 28, bold: true, fill: '#fb923c', align: 'right' })}
 
   <!-- Dynamic UPI QR Code Section -->
   ${qrSection}
 
   <!-- Footer -->
-  <text x="400" y="1074" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#a8a29e">Generated by ${safeRestaurant}  •  Thank you for choosing us!</text>
+  ${textPath(`Generated by ${restaurantName}  •  Thank you for choosing us!`, 400, 1074, { size: 13, fill: '#a8a29e', align: 'center' })}
 </svg>`;
 }
 
 /**
  * Generates an 800x1120 branded PNG invoice image with complete live billing details
- * (restaurant info, customer info, Lunch/Dinner counts, skipped dates, extras, total, and exact-amount UPI QR).
+ * and vector-path typography (works identically on Vercel/Linux with zero system fonts).
  */
 async function generateBillCardImage(invoice, customer, settings = {}) {
   ensureBillCardsDir();
