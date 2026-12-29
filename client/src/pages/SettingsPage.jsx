@@ -672,30 +672,8 @@ export default function SettingsPage() {
         </button>
       </section>
 
-      {/* Version Details */}
-      <section className="card p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold text-stone-900">Version Details</h2>
-            <p className="mt-0.5 text-xs text-stone-500">
-              TiffinDesk — Restaurant &amp; Tiffin Automation Platform
-            </p>
-          </div>
-          <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200/70">
-            v1.0.0 • Live
-          </span>
-        </div>
-        <div className="mt-3 grid grid-cols-1 gap-2 border-t border-stone-100 pt-3 text-xs text-stone-600 sm:grid-cols-2">
-          <p>
-            <strong className="text-stone-800">Modules:</strong> Overview, Customers, Dispatch,
-            Menu Items, Billing &amp; PDFs, Staff POS
-          </p>
-          <p>
-            <strong className="text-stone-800">Billing Engine:</strong> Monthly IST Auto-Send &amp;
-            Meta WhatsApp Cloud API
-          </p>
-        </div>
-      </section>
+      {/* Version */}
+      <p className="text-xs font-medium text-black">v1.0.0</p>
 
       {confirmSignOut && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/50 p-4">
