@@ -10,6 +10,8 @@ import {
   LogOut,
   UtensilsCrossed,
   Utensils,
+  QrCode,
+  ChefHat,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -20,6 +22,8 @@ const navItems = [
   { to: '/menu-items', label: 'Menu', fullLabel: 'Menu Items', icon: Utensils },
   { to: '/billing', label: 'Billing', fullLabel: 'Billing', icon: ReceiptIndianRupee },
   { to: '/invoices', label: 'Invoices', fullLabel: 'Invoices', icon: FileText },
+  { to: '/tables', label: 'QR/NFC', fullLabel: 'Table QR / NFC', icon: QrCode },
+  { to: '/kitchen', label: 'KDS', fullLabel: 'Kitchen KDS', icon: ChefHat },
   { to: '/settings', label: 'Settings', fullLabel: 'Settings', icon: Settings },
 ];
 
@@ -140,14 +144,14 @@ export default function DashboardLayout() {
         aria-label="Mobile navigation"
         className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-stone-200 bg-white/95 backdrop-blur lg:hidden"
       >
-        <div className="grid grid-cols-7 px-1 pt-1.5">
+        <div className="flex overflow-x-auto px-1 pt-1.5">
           {navItems.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
               className={({ isActive }) =>
-                `flex flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[11px] font-medium transition ${
+                `flex min-w-[68px] flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[11px] font-medium transition ${
                   isActive ? 'text-brand-600' : 'text-stone-500 hover:text-stone-900'
                 }`
               }

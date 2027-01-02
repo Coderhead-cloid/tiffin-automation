@@ -11,16 +11,21 @@ import SettingsPage from './pages/SettingsPage';
 import MenuItemsPage from './pages/MenuItemsPage';
 import PosBillingPage from './pages/PosBillingPage';
 import PosBillingView from './components/PosBillingView';
+import TableOrderPage from './pages/TableOrderPage';
+import KitchenKdsPage from './pages/KitchenKdsPage';
+import TablesQrPage from './pages/TablesQrPage';
 
 export default function App() {
   return (
     <Routes>
+      {/* Public NFC / QR customer table ordering & live Kitchen KDS */}
+      <Route path="/table/:tableNumber" element={<TableOrderPage />} />
+      <Route path="/kitchen" element={<KitchenKdsPage />} />
+
       <Route path="/login" element={<LoginPage />} />
       <Route element={<ProtectedRoute />}>
-        {/* Employee (and Admin) dine-in billing POS screen */}
         <Route path="/pos" element={<PosBillingPage />} />
 
-        {/* Admin-only dashboard routes */}
         <Route element={<AdminRoute />}>
           <Route element={<DashboardLayout />}>
             <Route index element={<OverviewPage />} />
@@ -29,6 +34,7 @@ export default function App() {
             <Route path="menu-items" element={<MenuItemsPage />} />
             <Route path="billing" element={<PosBillingView />} />
             <Route path="invoices" element={<BillingPage />} />
+            <Route path="tables" element={<TablesQrPage />} />
             <Route path="settings" element={<SettingsPage />} />
           </Route>
         </Route>
